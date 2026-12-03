@@ -1,0 +1,779 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod actions;
+mod config;
+mod disk;
+mod engine;
+mod gpu;
+mod procinfo;
+mod risk;
+mod sampler;
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_notification::NotificationExt as _;
+
+use actions::Action;
+use config::{HistPoint, LogEntry, Settings, Shared};
+use sampler::{now_ms, Sampler, Snapshot};
+
+type SharedState = Arc<Shared>;
+
+// ---------------------------------------------------------------- window / tray
+
+fn show_main(app: &AppHandle) {
+    let app = app.clone();
+    // Window creation must not run on the event-loop thread on Windows.
+    std::thread::spawn(move || {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        } else if let Some(cfg) = app.config().app.windows.first() {
+            if let Ok(b) = WebviewWindowBuilder::from_config(&app, cfg) {
+                let _ = b.build();
+            }
+        }
+        if let Some(s) = app.try_state::<SharedState>() {
+            s.wake();
+        }
+    });
+}
+
+fn build_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<tauri::Wry>> {
+    let vi = s.language == "vi";
+    let open = MenuItem::with_id(app, "open", if vi { "Mở bảng điều khiển" } else { "Open dashboard" }, true, None::<&str>)?;
+    let auto = CheckMenuItem::with_id(
+        app,
+        "auto",
+        if vi { "Tự động tối ưu" } else { "Auto-optimize" },
+        true,
+        s.auto_enabled,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", if vi { "Thoát" } else { "Quit" }, true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &auto, &PredefinedMenuItem::separator(app)?, &quit])
+}
+
+fn refresh_tray(app: &AppHandle, s: &Settings) {
+    if let Some(tray) = app.tray_by_id("tray") {
+        if let Ok(menu) = build_menu(app, s) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
+fn notify(app: &AppHandle, title: &str, body: &str) {
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+fn describe(e: &LogEntry, vi: bool) -> String {
+    let why = match e.detail.split_once(':') {
+        Some(("cpu", v)) => format!("CPU {}%", v),
+        Some(("gpu", v)) => format!("GPU {}%", v),
+        Some(("mem", v)) => {
+            let mb: f64 = v.parse().unwrap_or(0.0);
+            if mb >= 1024.0 {
+                format!("RAM {:.1} GB", mb / 1024.0)
+            } else {
+                format!("RAM {} MB", mb as i64)
+            }
+        }
+        _ => e.detail.clone(),
+    };
+    match (e.action.as_str(), vi) {
+        ("notify", true) => format!("{} đang dùng nhiều tài nguyên ({}).", e.name, why),
+        ("notify", false) => format!("{} is using a lot of resources ({}).", e.name, why),
+        ("efficiency", true) => format!("Đã chuyển {} sang chế độ tiết kiệm ({}).", e.name, why),
+        ("efficiency", false) => format!("Moved {} to efficiency mode ({}).", e.name, why),
+        ("trim", true) => format!("Đã thu hồi bộ nhớ nhàn rỗi của {} ({}).", e.name, why),
+        ("trim", false) => format!("Trimmed idle memory of {} ({}).", e.name, why),
+        ("kill", true) => format!("Đã kết thúc {} ({}).", e.name, why),
+        ("kill", false) => format!("Ended {} ({}).", e.name, why),
+        _ => format!("{}: {}", e.name, e.action),
+    }
+}
+
+// ---------------------------------------------------------------- monitor loop
+
+fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
+    let mut sampler = Sampler::new();
+    let mut gpu: Option<gpu::Gpu> = None;
+    let mut engine = engine::Engine::new();
+    let mut was_visible = false;
+
+    loop {
+        let s = shared.settings.lock().unwrap().clone();
+        let visible = app
+            .get_webview_window("main")
+            .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+            .unwrap_or(false);
+
+        // Do only the work somebody will look at or act on.
+        let want_procs = visible || s.auto_enabled;
+        let gpu_rule = s.auto_enabled && s.rules.iter().any(|r| r.enabled && r.metric == "gpu");
+        let want_gpu = visible || gpu_rule;
+        if want_gpu && gpu.is_none() {
+            gpu = Some(gpu::Gpu::new());
+        } else if !want_gpu && gpu.is_some() {
+            gpu = None; // closes the PDH query
+        }
+
+        let throttled = shared.throttled.lock().unwrap().clone();
+        let suspended = shared.suspended.lock().unwrap().clone();
+        let snap = sampler.sample(want_procs, visible, gpu.as_mut(), &throttled, &suspended);
+
+        {
+            let mut h = shared.history.lock().unwrap();
+            let mem = if snap.sys.mem_total > 0 {
+                (snap.sys.mem_used as f64 / snap.sys.mem_total as f64 * 100.0) as f32
+            } else {
+                0.0
+            };
+            h.push_back(HistPoint { t: snap.sys.t, cpu: snap.sys.cpu, mem, gpu: snap.sys.gpu });
+            while h.len() > 240 {
+                h.pop_front();
+            }
+        }
+
+        if s.auto_enabled {
+            let entries = engine.run(&snap, &s, &shared);
+            if !entries.is_empty() {
+                shared.add_log(&entries);
+                if s.notifications {
+                    for e in entries.iter().filter(|e| e.action != "restore").take(2) {
+                        notify(&app, "WinPulse", &describe(e, s.language == "vi"));
+                    }
+                }
+                let _ = app.emit("log-changed", ());
+            }
+        }
+
+        let snap = Arc::new(snap);
+        *shared.last.lock().unwrap() = snap.clone();
+        if visible {
+            let _ = app.emit_to("main", "snapshot", &*snap);
+        }
+
+        if let Some(tray) = app.tray_by_id("tray") {
+            let mem = if snap.sys.mem_total > 0 { snap.sys.mem_used * 100 / snap.sys.mem_total } else { 0 };
+            let auto = match (s.auto_enabled, s.language == "vi") {
+                (true, true) => "Tự động tối ưu: bật",
+                (false, true) => "Tự động tối ưu: tắt",
+                (true, false) => "Auto-optimize: on",
+                (false, false) => "Auto-optimize: off",
+            };
+            let _ = tray.set_tooltip(Some(format!(
+                "WinPulse\nCPU {:.0}% · RAM {}%\n{}",
+                snap.sys.cpu, mem, auto
+            )));
+        }
+
+        // CPU percentages need two samples: follow up quickly right after a window opens.
+        let wait = if visible && !was_visible {
+            700
+        } else if visible {
+            s.active_interval_ms
+        } else {
+            s.bg_interval_ms
+        };
+        was_visible = visible;
+        match rx.recv_timeout(Duration::from_millis(wait as u64)) {
+            Ok(()) => {
+                while rx.try_recv().is_ok() {}
+                // Let the trigger (kill, window open) settle before sampling again.
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- commands
+
+#[derive(Serialize)]
+struct KbItem {
+    name: &'static str,
+    cat: &'static str,
+    vi: &'static str,
+    en: &'static str,
+    kvi: &'static str,
+    ken: &'static str,
+}
+
+#[derive(Serialize)]
+struct Bootstrap {
+    settings: Settings,
+    history: Vec<HistPoint>,
+    snapshot: Arc<Snapshot>,
+    elevated: bool,
+    self_pid: u32,
+    version: String,
+    kb: Vec<KbItem>,
+}
+
+#[tauri::command]
+fn bootstrap(app: AppHandle, state: State<'_, SharedState>) -> Bootstrap {
+    state.wake();
+    Bootstrap {
+        settings: state.settings.lock().unwrap().clone(),
+        history: state.history.lock().unwrap().iter().copied().collect(),
+        snapshot: state.last.lock().unwrap().clone(),
+        elevated: state.elevated,
+        self_pid: std::process::id(),
+        version: app.package_info().version.to_string(),
+        kb: risk::kb()
+            .iter()
+            .map(|(k, e)| KbItem { name: k, cat: e.cat, vi: e.vi, en: e.en, kvi: e.kvi, ken: e.ken })
+            .collect(),
+    }
+}
+
+#[derive(Serialize, Default)]
+struct Details {
+    pid: u32,
+    path: Option<String>,
+    cmdline: Option<String>,
+    desc: Option<String>,
+    company: Option<String>,
+    product: Option<String>,
+    version: Option<String>,
+    signature: &'static str,
+    priority: &'static str,
+    title: Option<String>,
+    services: Vec<(String, String)>,
+    parent: Option<(u32, String)>,
+}
+
+#[tauri::command]
+async fn process_details(pid: u32, state: State<'_, SharedState>) -> Result<Details, String> {
+    let snap = state.last.lock().unwrap().clone();
+    let p = snap.procs.iter().find(|p| p.pid == pid).ok_or("gone")?;
+    let mut d = Details { pid, signature: "unknown", priority: "unknown", ..Default::default() };
+    d.path = p.path.as_ref().map(|s| s.to_string());
+    if let Some(path) = &d.path {
+        let m = procinfo::file_meta(path);
+        d.desc = m.desc;
+        d.company = m.company;
+        d.product = m.product;
+        d.version = m.version;
+        let mut cache = state.sig_cache.lock().unwrap();
+        d.signature = match cache.get(path) {
+            Some(s) => s,
+            None => {
+                let s = procinfo::signature(path);
+                cache.insert(path.clone(), s);
+                s
+            }
+        };
+    }
+    if let Some(h) = procinfo::Handle::open(pid, procinfo::QUERY_LIMITED) {
+        d.cmdline = procinfo::command_line(&h);
+        d.priority = procinfo::priority_name(&h);
+    }
+    if p.window {
+        d.title = procinfo::window_title(pid);
+    }
+    if p.session == 0 {
+        d.services = procinfo::services_of(pid);
+    }
+    d.parent = snap
+        .procs
+        .iter()
+        .find(|x| x.pid == p.ppid && x.start <= p.start)
+        .map(|x| (x.pid, x.name.to_string()));
+    Ok(d)
+}
+
+#[derive(Serialize)]
+struct ActionResult {
+    pid: u32,
+    ok: bool,
+    error: String,
+}
+
+#[tauri::command]
+async fn process_action(
+    pids: Vec<u32>,
+    action: String,
+    app: AppHandle,
+    state: State<'_, SharedState>,
+) -> Result<Vec<ActionResult>, String> {
+    let act = Action::parse(&action).ok_or("bad_action")?;
+    let snap = state.last.lock().unwrap().clone();
+    let mut results = Vec::new();
+    let mut logs = Vec::new();
+    for pid in pids {
+        let Some(p) = snap.procs.iter().find(|p| p.pid == pid) else {
+            results.push(ActionResult { pid, ok: false, error: "gone".into() });
+            continue;
+        };
+        let res = match actions::guard(p, act, false) {
+            Err(code) => Err(code.to_string()),
+            Ok(()) => actions::apply(pid, act),
+        };
+        if res.is_ok() {
+            match act {
+                Action::Efficiency => {
+                    state.throttled.lock().unwrap().insert(pid, p.start);
+                }
+                Action::Restore | Action::Kill => {
+                    state.throttled.lock().unwrap().remove(&pid);
+                    state.suspended.lock().unwrap().remove(&pid);
+                }
+                Action::Suspend => {
+                    state.suspended.lock().unwrap().insert(pid, p.start);
+                }
+                Action::Resume => {
+                    state.suspended.lock().unwrap().remove(&pid);
+                }
+                Action::Trim => {}
+            }
+        }
+        logs.push(LogEntry {
+            t: now_ms(),
+            rule: String::new(),
+            name: p.name.to_string(),
+            pid,
+            action: act.as_str().into(),
+            ok: res.is_ok(),
+            detail: res.clone().err().unwrap_or_default(),
+            auto: false,
+        });
+        results.push(ActionResult { pid, ok: res.is_ok(), error: res.err().unwrap_or_default() });
+    }
+    state.add_log(&logs);
+    let _ = app.emit("log-changed", ());
+    state.wake();
+    Ok(results)
+}
+
+#[tauri::command]
+fn save_settings(mut settings: Settings, app: AppHandle, state: State<'_, SharedState>) -> Settings {
+    settings.sanitize();
+    let autostart_changed = {
+        let mut cur = state.settings.lock().unwrap();
+        let changed = cur.autostart != settings.autostart;
+        *cur = settings.clone();
+        changed
+    };
+    state.save_settings();
+    if autostart_changed {
+        let al = app.autolaunch();
+        let _ = if settings.autostart { al.enable() } else { al.disable() };
+    }
+    refresh_tray(&app, &settings);
+    state.wake();
+    settings
+}
+
+#[tauri::command]
+fn get_log(state: State<'_, SharedState>) -> Vec<LogEntry> {
+    state.log.lock().unwrap().iter().cloned().collect()
+}
+
+#[tauri::command]
+fn clear_log(state: State<'_, SharedState>) {
+    state.log.lock().unwrap().clear();
+    let _ = std::fs::remove_file(state.dir.join("log.json"));
+}
+
+// ---------------------------------------------------------------- disk analysis
+
+type DiskState = Arc<disk::DiskState>;
+
+#[derive(Serialize, Clone)]
+struct DiskProgress {
+    files: u64,
+    bytes: u64,
+    path: String,
+}
+
+#[derive(Serialize, Clone)]
+struct DiskDone {
+    ok: bool,
+    cancelled: bool,
+}
+
+#[tauri::command]
+fn disk_drives() -> Vec<disk::Drive> {
+    disk::drives()
+}
+
+/// Native folder picker. Returns a validated scan target, or nothing when cancelled.
+#[tauri::command]
+async fn disk_pick(start: String, app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = app.dialog().file();
+    if let Some(dir) = disk::normalize(&start) {
+        dialog = dialog.set_directory(format!("{}\\", dir));
+    }
+    let Some(picked) = dialog.blocking_pick_folder() else { return Ok(None) };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    disk::normalize(&path.to_string_lossy()).map(Some).ok_or_else(|| "bad_target".into())
+}
+
+#[tauri::command]
+fn disk_scan(path: String, app: AppHandle, state: State<'_, DiskState>) -> Result<(), String> {
+    let drive = disk::normalize(&path).ok_or("bad_target")?;
+    let progress = {
+        let mut cur = state.progress.lock().unwrap();
+        if cur.is_some() {
+            return Err("busy".into());
+        }
+        let p = Arc::new(disk::Progress::new());
+        *cur = Some(p.clone());
+        p
+    };
+    *state.scan.lock().unwrap() = None; // free the previous result before building a new one
+    let state = state.inner().clone();
+    std::thread::Builder::new()
+        .name("disk-scan".into())
+        .spawn(move || {
+            let worker = {
+                let (p, drive) = (progress.clone(), drive.clone());
+                std::thread::spawn(move || disk::scan(&drive, &p))
+            };
+            while !worker.is_finished() {
+                std::thread::sleep(Duration::from_millis(250));
+                let _ = app.emit_to(
+                    "main",
+                    "disk-progress",
+                    DiskProgress {
+                        files: progress.files.load(std::sync::atomic::Ordering::Relaxed),
+                        bytes: progress.bytes.load(std::sync::atomic::Ordering::Relaxed),
+                        path: progress.path.lock().unwrap().clone(),
+                    },
+                );
+            }
+            let result = worker.join().ok().flatten();
+            let cancelled = progress.cancel.load(std::sync::atomic::Ordering::Relaxed);
+            let ok = result.is_some();
+            // The window may have been closed meanwhile: then nobody wants the result.
+            if app.get_webview_window("main").is_some() {
+                *state.scan.lock().unwrap() = result.map(Arc::new);
+            }
+            *state.progress.lock().unwrap() = None;
+            let _ = app.emit_to("main", "disk-done", DiskDone { ok, cancelled });
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn disk_cancel(state: State<'_, DiskState>) {
+    if let Some(p) = state.progress.lock().unwrap().as_ref() {
+        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+fn disk_summary(state: State<'_, DiskState>) -> Option<disk::Summary> {
+    state.scan.lock().unwrap().as_ref().map(|s| s.summary.clone())
+}
+
+#[tauri::command]
+fn disk_children(id: u32, state: State<'_, DiskState>) -> Vec<disk::NodeRow> {
+    state.scan.lock().unwrap().as_ref().map(|s| s.children(id)).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn disk_clean(
+    paths: Vec<String>,
+    app: AppHandle,
+    state: State<'_, SharedState>,
+) -> Result<Vec<disk::CleanResult>, String> {
+    let vi = state.settings.lock().unwrap().language == "vi";
+    let mut ctxs = HashMap::new();
+    let results: Vec<disk::CleanResult> = paths.iter().map(|p| disk::clean_one(p, &mut ctxs)).collect();
+    let logs: Vec<LogEntry> = results
+        .iter()
+        .map(|r| LogEntry {
+            t: now_ms(),
+            rule: r.path.clone(),
+            name: (if vi { r.title_vi } else { r.title_en }).to_string(),
+            pid: 0,
+            action: "clean".into(),
+            ok: r.error.is_empty(),
+            detail: if r.error.is_empty() { format!("freed:{}", r.freed) } else { r.error.to_string() },
+            auto: false,
+        })
+        .collect();
+    state.add_log(&logs);
+    let _ = app.emit("log-changed", ());
+    Ok(results)
+}
+
+#[tauri::command]
+fn disk_reveal(path: String) -> bool {
+    disk::reveal(&path)
+}
+
+#[tauri::command]
+fn relaunch_admin(app: AppHandle) -> bool {
+    if procinfo::relaunch_elevated() {
+        app.exit(0);
+        true
+    } else {
+        false
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+// ---------------------------------------------------------------- wake-up channel
+//
+// The single-instance plugin wakes the running copy with a window message, and
+// Windows drops messages sent from a normal process to an elevated one. So once
+// the app ran as administrator, launching it again did nothing at all. A named
+// event that any integrity level may signal does not have that problem.
+
+const WAKE_EVENT: &str = "Local\\WinPulse.Show";
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl: *const u16,
+        revision: u32,
+        sd: *mut *mut std::ffi::c_void,
+        size: *mut u32,
+    ) -> i32;
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// True when another instance is already running. With `show`, asks it to open its window.
+fn wake_running_instance(show: bool) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent};
+    let name = wide(WAKE_EVENT);
+    unsafe {
+        let h = OpenEventW(2 /* EVENT_MODIFY_STATE */, 0, name.as_ptr());
+        if h.is_null() {
+            return false;
+        }
+        if show {
+            SetEvent(h);
+        }
+        CloseHandle(h);
+        true
+    }
+}
+
+fn listen_for_wake(app: AppHandle) {
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+    std::thread::spawn(move || unsafe {
+        // Authenticated users may signal it, from any integrity level.
+        let sddl = wide("D:(A;;GA;;;AU)S:(ML;;NW;;;LW)");
+        let mut sa: SECURITY_ATTRIBUTES = std::mem::zeroed();
+        sa.nLength = std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32;
+        let attrs = if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut sa.lpSecurityDescriptor,
+            std::ptr::null_mut(),
+        ) != 0
+        {
+            &sa as *const SECURITY_ATTRIBUTES
+        } else {
+            std::ptr::null()
+        };
+        let name = wide(WAKE_EVENT);
+        let h = CreateEventW(attrs, 0, 0, name.as_ptr());
+        if h.is_null() {
+            return;
+        }
+        while WaitForSingleObject(h, u32::MAX) == 0 {
+            show_main(&app);
+        }
+    });
+}
+
+// ---------------------------------------------------------------- entry point
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let background = args.iter().any(|a| a == "--background");
+    if args.iter().any(|a| a == "--relaunched") {
+        // Give the non-elevated instance time to exit so single-instance does not bounce us.
+        std::thread::sleep(Duration::from_millis(1500));
+    } else if wake_running_instance(!background) {
+        return;
+    }
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--background"]),
+        ))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            bootstrap,
+            process_details,
+            process_action,
+            save_settings,
+            get_log,
+            clear_log,
+            relaunch_admin,
+            quit_app,
+            disk_drives,
+            disk_scan,
+            disk_pick,
+            disk_cancel,
+            disk_summary,
+            disk_children,
+            disk_clean,
+            disk_reveal
+        ])
+        .on_window_event(|window, event| {
+            // Closing the window drops the scan result and stops a running scan.
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(d) = window.app_handle().try_state::<DiskState>() {
+                    *d.scan.lock().unwrap() = None;
+                    if let Some(p) = d.progress.lock().unwrap().as_ref() {
+                        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                // Hand the pages the UI session touched back to Windows.
+                unsafe {
+                    windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet(
+                        windows_sys::Win32::System::Threading::GetCurrentProcess(),
+                    );
+                }
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let dir = app.path().app_config_dir()?;
+            let elevated = procinfo::is_elevated();
+            if elevated {
+                procinfo::enable_debug_privilege();
+            }
+            // The app used to be called "Desktop Optimize": carry settings and log over once.
+            if !dir.join("settings.json").exists() {
+                if let Some(old) = dir.parent().map(|p| p.join("com.desktopoptimize.app")) {
+                    for f in ["settings.json", "log.json"] {
+                        if old.join(f).exists() {
+                            let _ = std::fs::create_dir_all(&dir);
+                            let _ = std::fs::copy(old.join(f), dir.join(f));
+                        }
+                    }
+                }
+            }
+            let settings = Shared::load_settings(&dir);
+            if settings.autostart {
+                // Keeps the start-up entry pointing at this executable after a rename or move.
+                let _ = app.autolaunch().enable();
+            }
+            let (tx, rx) = channel();
+            let shared: SharedState = Arc::new(Shared {
+                settings: Mutex::new(settings.clone()),
+                last: Mutex::new(Arc::new(Snapshot::default())),
+                history: Mutex::new(VecDeque::new()),
+                log: Mutex::new(Shared::load_log(&dir)),
+                throttled: Mutex::new(HashMap::new()),
+                suspended: Mutex::new(HashMap::new()),
+                sig_cache: Mutex::new(HashMap::new()),
+                wake: tx,
+                dir,
+                elevated,
+            });
+            app.manage(shared.clone());
+            app.manage(DiskState::default());
+
+            let menu = build_menu(&handle, &settings)?;
+            let mut tray = TrayIconBuilder::with_id("tray")
+                .tooltip("WinPulse")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => show_main(app),
+                    "quit" => app.exit(0),
+                    "auto" => {
+                        let state = app.state::<SharedState>();
+                        let s = {
+                            let mut s = state.settings.lock().unwrap();
+                            s.auto_enabled = !s.auto_enabled;
+                            s.clone()
+                        };
+                        state.save_settings();
+                        refresh_tray(app, &s);
+                        let _ = app.emit("settings-changed", &s);
+                        state.wake();
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        show_main(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            let mon_app = handle.clone();
+            std::thread::Builder::new()
+                .name("monitor".into())
+                .spawn(move || monitor(mon_app, shared, rx))?;
+
+            listen_for_wake(handle.clone());
+            if !background {
+                show_main(&handle);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to start WinPulse");
+
+    app.run(|app, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            // The last window closing is not a reason to stop: keep running in the tray.
+            if code.is_none() {
+                let state = app.state::<SharedState>();
+                let (keep, hint) = {
+                    let mut s = state.settings.lock().unwrap();
+                    let hint = s.close_to_tray && !s.tray_hint_shown;
+                    if hint {
+                        s.tray_hint_shown = true;
+                    }
+                    (s.close_to_tray, hint.then(|| s.language == "vi"))
+                };
+                if keep {
+                    api.prevent_exit();
+                    if let Some(vi) = hint {
+                        state.save_settings();
+                        notify(
+                            app,
+                            "WinPulse",
+                            if vi {
+                                "Ứng dụng vẫn chạy nền ở khay hệ thống. Nhấp chuột phải vào biểu tượng để thoát."
+                            } else {
+                                "Still running in the system tray. Right-click the icon to quit."
+                            },
+                        );
+                    }
+                    state.wake();
+                }
+            }
+        }
+    });
+}

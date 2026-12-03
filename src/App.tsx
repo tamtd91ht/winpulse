@@ -1,0 +1,94 @@
+import { health } from "./analysis";
+import { api } from "./api";
+import { Dashboard } from "./Dashboard";
+import { ConfirmDialog } from "./Detail";
+import { Disk } from "./Disk";
+import { t } from "./i18n";
+import { Automation, LogView, SettingsView } from "./Pages";
+import { elevated, ready, refreshLog, settings, snapshot, toast, updateSettings, view, type View } from "./store";
+import { Icon, StatusGlyph, Toggle } from "./ui";
+
+const HEALTH = ["health.ok", "health.busy", "health.high", "health.critical"];
+// health level -> status glyph level (good, warning, serious, critical)
+const HEALTH_GLYPH = [0, 2, 3, 4];
+
+function Header() {
+  const s = settings.value!;
+  const sys = snapshot.value?.sys;
+  const h = sys ? health(sys) : 0;
+  const tabs: View[] = ["dashboard", "disk", "automation", "log", "settings"];
+  return (
+    <header class="topbar">
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
+          <path d="M5 12.5h3.5l2-5 3 9.5 2-6 1 1.5H19" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>WinPulse</span>
+      </div>
+      <nav class="nav">
+        {tabs.map((v) => (
+          <button
+            type="button"
+            class={view.value === v ? "active" : ""}
+            onClick={() => {
+              view.value = v;
+              if (v === "log") refreshLog();
+            }}
+          >
+            {t("nav." + v)}
+          </button>
+        ))}
+      </nav>
+      <div class="grow" />
+      {sys && (
+        <span class={`pill health-${h}`}>
+          <StatusGlyph level={HEALTH_GLYPH[h]} />
+          {t(HEALTH[h])}
+        </span>
+      )}
+      <label class="auto-switch" title={t("au.desc")}>
+        <span>{t("auto.label")}</span>
+        <Toggle checked={s.auto_enabled} onChange={(v) => updateSettings((x) => (x.auto_enabled = v))} label={t("auto.label")} />
+      </label>
+      {elevated.value ? (
+        <span class="pill" title={t("admin.hint")}>
+          <Icon name="shield" size={13} /> {t("admin.on")}
+        </span>
+      ) : (
+        <button type="button" class="btn small" title={t("admin.hint")} onClick={() => api.relaunchAdmin()}>
+          <Icon name="shield" size={13} /> {t("admin.off")}
+        </button>
+      )}
+    </header>
+  );
+}
+
+export function App() {
+  if (!ready.value || !settings.value) {
+    return (
+      <>
+        <div class="loading">WinPulse…</div>
+        {toast.value && <div class={`toast ${toast.value.kind}`}>{toast.value.text}</div>}
+      </>
+    );
+  }
+  return (
+    <>
+      <Header />
+      <main>
+        {view.value === "dashboard" && <Dashboard />}
+        {view.value === "disk" && <Disk />}
+        {view.value === "automation" && <Automation />}
+        {view.value === "log" && <LogView />}
+        {view.value === "settings" && <SettingsView />}
+      </main>
+      <ConfirmDialog />
+      {toast.value && (
+        <div class={`toast ${toast.value.kind}`} role="status">
+          {toast.value.text}
+        </div>
+      )}
+    </>
+  );
+}

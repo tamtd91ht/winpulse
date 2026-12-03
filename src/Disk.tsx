@@ -1,0 +1,813 @@
+import { computed, signal } from "@preact/signals";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useState } from "preact/hooks";
+import { api, type DiskFinding, type DiskNode, type DiskRule, type DiskSummary, type Drive } from "./api";
+import { fmtBytes, fmtDate, fmtNum, t } from "./i18n";
+import { elevated, lang, showToast } from "./store";
+import { Icon, RiskBadge, Section, StatusGlyph } from "./ui";
+
+// ------------------------------------------------------------------ state
+
+const drives = signal<Drive[]>([]);
+/// Scan target: "C:" for a whole drive, or a folder at any depth inside one.
+const target = signal<string>("");
+const drive = computed(() => target.value.slice(0, 2));
+const scanning = signal(false);
+const progress = signal<{ files: number; bytes: number; path: string } | null>(null);
+const summary = signal<DiskSummary | null>(null);
+const tab = signal<"plan" | "tree" | "files">("plan");
+const kids = signal<Map<number, DiskNode[]>>(new Map());
+const expanded = signal<Set<number>>(new Set());
+const selected = signal<{ rule?: string; node?: DiskNode } | null>(null);
+/// Paths ticked for cleaning.
+const picked = signal<Set<string>>(new Set());
+/// path -> bytes freed in this session.
+const cleaned = signal<Map<string, number>>(new Map());
+const confirming = signal(false);
+const busy = signal(false);
+
+const rules = computed(() => new Map((summary.value?.rules ?? []).map((r) => [r.id, r])));
+/// Every path the app is able to clean itself, with what it would free.
+const cleanable = computed(() => {
+  const m = new Map<string, { rule: DiskRule; size: number }>();
+  for (const f of summary.value?.findings ?? []) {
+    const r = rules.value.get(f.rule);
+    if (!r || !canClean(r)) continue;
+    for (const it of f.items) m.set(it.path, { rule: r, size: it.excl });
+  }
+  return m;
+});
+
+const VERDICTS = [1, 3, 2, 4, 0]; // display order: clean, shrink, move, keep, yours
+const title = (r: DiskRule) => (lang.value === "en" ? r.en_title : r.vi_title);
+const text = (r: DiskRule) => (lang.value === "en" ? r.en : r.vi);
+const canClean = (r: DiskRule) => r.verdict === 1 && (r.method === "delete" || r.method === "recycle");
+const needsAdmin = (r: DiskRule) => r.flags.includes("a") && !elevated.value;
+
+async function loadDrives() {
+  drives.value = await api.diskDrives();
+  if (!target.value) target.value = (drives.value.find((d) => d.system) ?? drives.value[0])?.root ?? "";
+}
+
+async function adopt(s: DiskSummary | null) {
+  summary.value = s;
+  selected.value = null;
+  cleaned.value = new Map();
+  expanded.value = new Set();
+  kids.value = new Map();
+  picked.value = new Set();
+  if (!s) return;
+  target.value = s.target;
+  kids.value = new Map([[0, await api.diskChildren(0)]]);
+  // Pre-tick only what is harmless and what the app is actually allowed to remove.
+  const pre = new Set<string>();
+  for (const f of s.findings) {
+    const r = rules.value.get(f.rule);
+    if (r && canClean(r) && r.flags.includes("s") && !needsAdmin(r)) for (const it of f.items) pre.add(it.path);
+  }
+  picked.value = pre;
+}
+
+let wired = false;
+async function wire() {
+  if (wired) return;
+  wired = true;
+  await listen<{ files: number; bytes: number; path: string }>("disk-progress", (e) => (progress.value = e.payload));
+  await listen<{ ok: boolean; cancelled: boolean }>("disk-done", async (e) => {
+    scanning.value = false;
+    progress.value = null;
+    if (e.payload.ok) await adopt(await api.diskSummary());
+    else showToast(t(e.payload.cancelled ? "dk.cancelled" : "dk.failed"), e.payload.cancelled ? "ok" : "error");
+    loadDrives();
+  });
+  await loadDrives();
+  const existing = await api.diskSummary();
+  if (existing) await adopt(existing);
+}
+
+async function startScan() {
+  if (!target.value || scanning.value) return;
+  scanning.value = true;
+  progress.value = { files: 0, bytes: 0, path: "" };
+  summary.value = null;
+  selected.value = null;
+  try {
+    await api.diskScan(target.value);
+  } catch (e) {
+    scanning.value = false;
+    progress.value = null;
+    showToast(String(e) === "bad_target" ? t("dk.badTarget") : String(e), "error");
+  }
+}
+
+function scanFolder(path: string) {
+  target.value = path.replace(/\\+$/, "");
+  startScan();
+}
+
+async function pickFolder() {
+  try {
+    const picked = await api.diskPick(target.value);
+    if (picked) scanFolder(picked);
+  } catch (e) {
+    showToast(String(e) === "bad_target" ? t("dk.badTarget") : String(e), "error");
+  }
+}
+
+/** Last component of the target, for button labels. */
+const targetName = computed(() => {
+  const parts = target.value.split("\\");
+  return parts.length > 1 ? parts[parts.length - 1] : target.value;
+});
+
+/** The scan scope as clickable levels: C: > Users > me > AppData. */
+function Scope() {
+  const parts = target.value.split("\\");
+  return (
+    <div class="scope">
+      <span class="muted">{t("dk.scope")}</span>
+      <div class="crumbs" title={parts.length > 1 ? t("dk.scope.hint") : undefined}>
+        {parts.map((name, i) => {
+          const path = parts.slice(0, i + 1).join("\\");
+          const last = i === parts.length - 1;
+          return (
+            <>
+              {i > 0 && <Icon name="arrow" size={11} />}
+              <button type="button" class={`crumb ${last ? "current" : ""}`} disabled={scanning.value || last} onClick={() => (target.value = path)}>
+                {name}
+              </button>
+            </>
+          );
+        })}
+      </div>
+      <button type="button" class="btn small" disabled={scanning.value} onClick={pickFolder}>
+        <Icon name="folder" size={13} /> {t("dk.pickFolder")}
+      </button>
+    </div>
+  );
+}
+
+async function toggle(n: DiskNode) {
+  const ex = new Set(expanded.value);
+  if (ex.has(n.id)) ex.delete(n.id);
+  else {
+    ex.add(n.id);
+    if (!kids.value.has(n.id)) {
+      const rows = await api.diskChildren(n.id);
+      kids.value = new Map(kids.value).set(n.id, rows);
+    }
+  }
+  expanded.value = ex;
+}
+
+function pick(paths: string[], on: boolean) {
+  const s = new Set(picked.value);
+  for (const p of paths) {
+    if (on && cleanable.value.has(p) && !cleaned.value.has(p)) s.add(p);
+    else s.delete(p);
+  }
+  picked.value = s;
+}
+
+const pickedSize = computed(() => {
+  let v = 0;
+  for (const p of picked.value) v += cleanable.value.get(p)?.size ?? 0;
+  return v;
+});
+
+async function runClean() {
+  const paths = [...picked.value];
+  confirming.value = false;
+  busy.value = true;
+  try {
+    const res = await api.diskClean(paths);
+    const done = new Map(cleaned.value);
+    let freed = 0;
+    let skipped = 0;
+    let kept = 0;
+    for (const r of res) {
+      freed += r.freed;
+      skipped += r.skipped;
+      kept += r.kept;
+      if (!r.error) done.set(r.path, r.freed);
+    }
+    cleaned.value = done;
+    picked.value = new Set();
+    const failed = res.find((r) => r.error && r.removed === 0);
+    let msg = t("dk.done", { v: fmtBytes(freed) });
+    if (skipped) msg += t("dk.done.skipped", { n: fmtNum(skipped) });
+    if (kept) msg += t("dk.done.kept", { n: fmtNum(kept) });
+    showToast(msg, freed === 0 && failed ? "error" : "ok");
+    loadDrives();
+  } catch (e) {
+    showToast(String(e), "error");
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function copy(cmd: string) {
+  try {
+    await navigator.clipboard.writeText(cmd);
+    showToast(t("dk.copied"));
+  } catch {
+    /* the command stays selectable on screen */
+  }
+}
+
+// ------------------------------------------------------------------ pieces
+
+function Verdict({ v }: { v: number }) {
+  return (
+    <span class={`vchip v-${v}`}>
+      <i />
+      {t("dk.v." + v)}
+    </span>
+  );
+}
+
+/** One bar for the whole drive: what the used space is made of, by verdict. */
+function Composition({ s }: { s: DiskSummary }) {
+  const d = s.drive;
+  const used = d.total - d.free;
+  // Hard links make the measured total overshoot: scale it back into the used space.
+  const over = s.whole && s.measured > used;
+  const k = over ? used / s.measured : 1;
+  const parts = VERDICTS.map((v) => ({ key: "v-" + v, label: t("dk.v." + v), size: s.roll[v] * k, tip: t("dk.vd." + v) }));
+  if (s.whole) {
+    const other = over ? 0 : used - s.measured;
+    if (other > d.total * 0.002) parts.push({ key: "other", label: t("dk.other"), size: other, tip: t("dk.other.d") });
+    parts.push({ key: "free", label: t("dk.free"), size: d.free, tip: "" });
+  }
+  // A folder scan shows what that folder is made of; a drive scan shows the whole drive.
+  const whole = s.whole ? d.total : Math.max(1, s.measured);
+  const legend = s.whole ? parts : parts.filter((p) => p.size > 0);
+  return (
+    <div class="compo">
+      <div class="compo-bar" role="img" aria-label={parts.map((p) => `${p.label} ${fmtBytes(p.size)}`).join(", ")}>
+        {parts
+          .filter((p) => p.size / whole > 0.003)
+          .map((p) => (
+            <div class={`seg ${p.key}`} style={{ flexGrow: p.size }} title={`${p.label}: ${fmtBytes(p.size)}${p.tip ? "\n" + p.tip : ""}`} />
+          ))}
+      </div>
+      <ul class="compo-legend">
+        {legend.map((p) => (
+          <li title={p.tip}>
+            <span class={`vchip ${p.key}`}>
+              <i />
+              {p.label}
+            </span>
+            <b>{fmtBytes(p.size)}</b>
+          </li>
+        ))}
+      </ul>
+      <p class="muted small">
+        {!s.whole && <>{t("dk.folderTotal", { v: fmtBytes(s.measured), p: ((s.measured / Math.max(1, used)) * 100).toFixed(1), d: d.root })} · </>}
+        {t("dk.meta", { n: fmtNum(s.files), s: (s.elapsed_ms / 1000).toFixed(0) })}
+        {s.denied > 0 && <> · {t("dk.denied", { n: fmtNum(s.denied) })}</>}
+        {over && <> · {t("dk.over")}</>}
+      </p>
+    </div>
+  );
+}
+
+function DriveCard({ d }: { d: Drive }) {
+  const pct = ((d.total - d.free) / d.total) * 100;
+  const sev = pct >= 92 ? "crit" : pct >= 80 ? "warn" : "ok";
+  return (
+    <button type="button" class={`drive ${drive.value === d.root ? "active" : ""}`} disabled={scanning.value} onClick={() => (target.value = d.root)} aria-pressed={drive.value === d.root}>
+      <span class="drive-name">
+        <b>{d.root}</b> {d.label || (d.system ? t("dk.system") : "")}
+      </span>
+      <span class={`meter ${sev}`}>
+        <span class="fill" style={{ width: `${pct}%` }} />
+      </span>
+      <span class="muted small">{t("dk.freeOf", { free: fmtBytes(d.free), total: fmtBytes(d.total) })}</span>
+    </button>
+  );
+}
+
+function Check({ paths }: { paths: string[] }) {
+  const usable = paths.filter((p) => cleanable.value.has(p) && !cleaned.value.has(p));
+  const on = usable.filter((p) => picked.value.has(p)).length;
+  return (
+    <input
+      type="checkbox"
+      aria-label={t("dk.selectAll")}
+      title={t("dk.selectAll")}
+      disabled={usable.length === 0 || busy.value}
+      checked={on > 0 && on === usable.length}
+      ref={(el) => {
+        if (el) el.indeterminate = on > 0 && on < usable.length;
+      }}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => pick(usable, (e.target as HTMLInputElement).checked)}
+    />
+  );
+}
+
+// ------------------------------------------------------------------ plan
+
+function Plan({ s }: { s: DiskSummary }) {
+  const max = Math.max(1, ...s.findings.filter((f) => rules.value.get(f.rule)?.verdict !== 4).map((f) => f.size));
+  return (
+    <div class="table-wrap plan">
+      {[1, 3, 2, 4].map((v) => {
+        const list = s.findings.filter((f) => rules.value.get(f.rule)?.verdict === v);
+        const total = list.reduce((a, f) => a + f.size, 0);
+        return (
+          <section class="plan-group">
+            <header>
+              <Verdict v={v} />
+              <b>{fmtBytes(total)}</b>
+              <span class="muted">{t("dk.vd." + v)}</span>
+            </header>
+            {list.length === 0 && <p class="muted pad-row">{t("dk.plan.none")}</p>}
+            {list.map((f) => {
+              const r = rules.value.get(f.rule)!;
+              const done = f.items.length > 0 && f.items.every((it) => cleaned.value.has(it.path));
+              return (
+                <div class={`plan-row ${selected.value?.rule === f.rule ? "selected" : ""} ${done ? "done" : ""}`} onClick={() => (selected.value = { rule: f.rule })}>
+                  <span class="plan-check">{canClean(r) && !needsAdmin(r) && <Check paths={f.items.map((it) => it.path)} />}</span>
+                  <span class="plan-title">
+                    {title(r)}
+                    {f.count > 1 && <span class="count">{t("dk.items", { n: f.count })}</span>}
+                    {done && <span class="chip">{t("dk.cleaned")}</span>}
+                    {needsAdmin(r) && r.verdict !== 4 && (
+                      <span class="chip" title={t("dk.needAdmin")}>
+                        <Icon name="shield" size={11} /> {t("admin.on")}
+                      </span>
+                    )}
+                  </span>
+                  <RiskBadge risk={r.risk} />
+                  <span class="plan-bar">{v !== 4 && <i class={`v-${v}`} style={{ width: `${Math.max(1.5, (f.size / max) * 100)}%` }} />}</span>
+                  <span class="plan-size">{fmtBytes(f.size)}</span>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ tree
+
+function Share({ n, of }: { n: DiskNode; of: number }) {
+  const total = n.roll.reduce((a, b) => a + b, 0) || 1;
+  const pct = of > 0 ? (n.size / of) * 100 : 0;
+  return (
+    <div class="share" title={VERDICTS.filter((v) => n.roll[v] > 0).map((v) => `${t("dk.v." + v)}: ${fmtBytes(n.roll[v])}`).join("\n")}>
+      <div class="share-track">
+        <div class="share-fill" style={{ width: `${Math.max(pct, 0.8)}%` }}>
+          {VERDICTS.filter((v) => n.roll[v] / total > 0.01).map((v) => (
+            <i class={`v-${v}`} style={{ flexGrow: n.roll[v] }} />
+          ))}
+        </div>
+      </div>
+      <span class="share-pct">{pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)}%</span>
+    </div>
+  );
+}
+
+function TreeRows({ parent, depth }: { parent: DiskNode; depth: number }) {
+  const rows = kids.value.get(parent.id) ?? [];
+  const rest = parent.size - rows.reduce((a, r) => a + r.size, 0);
+  return (
+    <>
+      {rows.map((n) => {
+        const open = expanded.value.has(n.id);
+        return (
+          <>
+            <tr class={selected.value?.node?.id === n.id ? "selected" : ""} onClick={() => (selected.value = { node: n })} onDblClick={() => n.kids > 0 && toggle(n)}>
+              <td class="name">
+                <div class="tree-cell" style={{ paddingLeft: `${depth * 16}px` }}>
+                  {n.kids > 0 ? (
+                    <button
+                      type="button"
+                      class={`icon-btn small twist ${open ? "open" : ""}`}
+                      aria-expanded={open}
+                      aria-label={n.name}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggle(n);
+                      }}
+                    >
+                      <Icon name="arrow" size={12} />
+                    </button>
+                  ) : (
+                    <span class="twist-gap" />
+                  )}
+                  <span class="muted">
+                    <Icon name={n.file ? "file" : "folder"} size={14} />
+                  </span>
+                  <span class="title">{n.name}</span>
+                  {n.direct && <Verdict v={n.verdict} />}
+                  {n.denied && <span class="chip warn">{t("dk.unreadable")}</span>}
+                  {cleaned.value.has(n.path) && <span class="chip">{t("dk.cleaned")}</span>}
+                </div>
+              </td>
+              <td class="num">{fmtBytes(n.size)}</td>
+              <td class="share-col">
+                <Share n={n} of={parent.size} />
+              </td>
+              <td class="num">{n.file ? "" : fmtNum(n.files)}</td>
+              <td class="num">{fmtDate(n.mtime)}</td>
+            </tr>
+            {open && <TreeRows parent={n} depth={depth + 1} />}
+          </>
+        );
+      })}
+      {rows.length > 0 && rest > parent.size * 0.005 && (
+        <tr class="rest">
+          <td class="name">
+            <div class="tree-cell muted" style={{ paddingLeft: `${depth * 16}px` }}>
+              <span class="twist-gap" />
+              {t("dk.rest")}
+              {rows.length >= 400 && <> · {t("dk.capped")}</>}
+            </div>
+          </td>
+          <td class="num muted">{fmtBytes(rest)}</td>
+          <td />
+          <td />
+          <td />
+        </tr>
+      )}
+    </>
+  );
+}
+
+function Tree({ s }: { s: DiskSummary }) {
+  return (
+    <div class="table-wrap">
+      <table class="tree">
+        <thead>
+          <tr>
+            <th class="pad-h">{t("dk.col.name")}</th>
+            <th class="num pad-h">{t("dk.col.size")}</th>
+            <th class="pad-h w-share">{t("dk.col.share")}</th>
+            <th class="num pad-h">{t("dk.col.files")}</th>
+            <th class="num pad-h">{t("dk.col.mod")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <TreeRows parent={s.root} depth={0} />
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Files({ s }: { s: DiskSummary }) {
+  return (
+    <div class="table-wrap">
+      <table class="tree">
+        <thead>
+          <tr>
+            <th class="pad-h">{t("dk.col.name")}</th>
+            <th class="pad-h w-verdict">{t("dk.col.verdict")}</th>
+            <th class="num pad-h">{t("dk.col.size")}</th>
+            <th class="num pad-h">{t("dk.col.mod")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {s.top_files.map((n) => (
+            <tr class={selected.value?.node?.id === n.id ? "selected" : ""} onClick={() => (selected.value = { node: n })}>
+              <td class="name">
+                <div class="title">{n.name}</div>
+                <div class="sub">{n.path.slice(0, n.path.length - n.name.length - 1)}</div>
+              </td>
+              <td>
+                <Verdict v={n.verdict} />
+              </td>
+              <td class="num">{fmtBytes(n.size)}</td>
+              <td class="num">{fmtDate(n.mtime)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ detail
+
+function RuleBody({ r }: { r: DiskRule }) {
+  return (
+    <>
+      <div class={`callout risk-${r.risk}`}>
+        <div class="callout-head">
+          <span class="muted small">{t(r.verdict === 4 ? "dk.risk.del" : "dk.risk.do")}</span>
+          <RiskBadge risk={r.risk} />
+        </div>
+        <p class="selectable">{text(r)}</p>
+      </div>
+      {r.cmd && (
+        <div class="cmd">
+          <code class="mono">{r.cmd}</code>
+          <button type="button" class="icon-btn" title={t("dk.copy")} aria-label={t("dk.copy")} onClick={() => copy(r.cmd)}>
+            <Icon name="copy" size={14} />
+          </button>
+        </div>
+      )}
+      {r.method === "guide" && <p class="muted small">{t("dk.guideOnly")}</p>}
+      {needsAdmin(r) && r.verdict !== 4 && (
+        <p class="note">
+          <StatusGlyph level={2} /> {t("dk.needAdmin")}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Inside({ n }: { n: DiskNode }) {
+  const parts = VERDICTS.filter((v) => n.roll[v] > 0);
+  if (parts.length < 2) return null;
+  return (
+    <Section title={t("dk.inside")}>
+      <ul class="plain">
+        {parts.map((v) => (
+          <li class="usage-head">
+            <Verdict v={v} />
+            <b>{fmtBytes(n.roll[v])}</b>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function Item({ it, pickable }: { it: DiskNode; pickable: boolean }) {
+  const freed = cleaned.value.get(it.path);
+  return (
+    <li class={`loc ${freed !== undefined ? "done" : ""}`}>
+      {pickable && <Check paths={[it.path]} />}
+      <div class="grow">
+        <div class="mono">{it.path}</div>
+        <div class="muted small">
+          {fmtBytes(it.excl)} · {fmtDate(it.mtime)}
+          {freed !== undefined && <> · {t("dk.freed", { v: fmtBytes(freed) })}</>}
+        </div>
+      </div>
+      <button type="button" class="icon-btn" title={t("dk.reveal")} aria-label={t("dk.reveal")} onClick={() => api.diskReveal(it.path)}>
+        <Icon name="folder" size={14} />
+      </button>
+    </li>
+  );
+}
+
+function FindingDetail({ f, r }: { f: DiskFinding; r: DiskRule }) {
+  const pickable = canClean(r) && !needsAdmin(r);
+  return (
+    <>
+      <div class="detail-head">
+        <div class="grow">
+          <h2>{title(r)}</h2>
+          <div class="sub">
+            <Verdict v={r.verdict} /> <b>{fmtBytes(f.size)}</b>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" aria-label={t("d.close")} onClick={() => (selected.value = null)}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div class="detail-scroll">
+        <Section title={t("dk.what")}>
+          <RuleBody r={r} />
+        </Section>
+        <Section title={t("dk.where")}>
+          <ul class="plain">
+            {f.items.map((it) => (
+              <Item it={it} pickable={pickable} />
+            ))}
+          </ul>
+          {f.count > f.items.length && <p class="muted small">{t("dk.moreItems", { n: f.count - f.items.length })}</p>}
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function NodeDetail({ n }: { n: DiskNode }) {
+  const r = n.rule ? rules.value.get(n.rule) : undefined;
+  return (
+    <>
+      <div class="detail-head">
+        <div class="grow">
+          <h2>{n.name}</h2>
+          <div class="sub">
+            <Verdict v={n.verdict} /> <b>{fmtBytes(n.size)}</b>
+            {!n.file && <span>· {t("dk.nfiles", { n: fmtNum(n.files) })}</span>}
+          </div>
+        </div>
+        <button type="button" class="icon-btn" aria-label={t("d.close")} onClick={() => (selected.value = null)}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div class="detail-scroll">
+        <Section title={t("dk.what")}>
+          {r ? (
+            <>
+              <p>
+                <b>{n.direct ? title(r) : t("dk.inherit", { name: title(r) })}</b>
+              </p>
+              <RuleBody r={r} />
+            </>
+          ) : (
+            <div class="callout">
+              <b>{t("dk.unknown")}</b>
+              <p>{t("dk.vd.0")}</p>
+            </div>
+          )}
+          {n.denied && (
+            <p class="note">
+              <StatusGlyph level={2} /> {t("dk.unreadable")}. {t("dk.intro.admin")}
+            </p>
+          )}
+        </Section>
+        <Inside n={n} />
+        <Section title={t("d.path")}>
+          <div class="mono">{n.path}</div>
+          <div class="muted small">
+            {t("dk.col.mod")}: {fmtDate(n.mtime)}
+          </div>
+          <div class="actions">
+            <button type="button" class="btn small" onClick={() => api.diskReveal(n.path)}>
+              <Icon name="folder" size={13} /> {t("dk.reveal")}
+            </button>
+            {!n.file && !n.denied && n.id !== 0 && (
+              <button type="button" class="btn small" onClick={() => scanFolder(n.path)}>
+                <Icon name="search" size={13} /> {t("dk.scanHere")}
+              </button>
+            )}
+            {r && n.direct && (
+              <button type="button" class="btn small" onClick={() => ((tab.value = "plan"), (selected.value = { rule: r.id }))}>
+                {t("dk.tab.plan")} <Icon name="arrow" size={12} />
+              </button>
+            )}
+          </div>
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function Side({ s }: { s: DiskSummary }) {
+  const sel = selected.value;
+  const f = sel?.rule ? s.findings.find((x) => x.rule === sel.rule) : undefined;
+  const r = f && rules.value.get(f.rule);
+  if (f && r) return <FindingDetail f={f} r={r} />;
+  if (sel?.node) return <NodeDetail n={sel.node} />;
+  return (
+    <Section title={t("insights.title")}>
+      <p class="muted">{t("dk.sel.none")}</p>
+      <ul class="plain">
+        {VERDICTS.map((v) => (
+          <li>
+            <Verdict v={v} />
+            <div class="muted small">{t("dk.vd." + v)}</div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function CleanDialog() {
+  const [ack, setAck] = useState(false);
+  useEffect(() => setAck(false), [confirming.value]);
+  if (!confirming.value) return null;
+  const byRule = new Map<string, { rule: DiskRule; size: number; n: number }>();
+  for (const p of picked.value) {
+    const c = cleanable.value.get(p);
+    if (!c) continue;
+    const e = byRule.get(c.rule.id) ?? { rule: c.rule, size: 0, n: 0 };
+    e.size += c.size;
+    e.n += 1;
+    byRule.set(c.rule.id, e);
+  }
+  const groups = [...byRule.values()].sort((a, b) => b.size - a.size);
+  const risk = Math.max(0, ...groups.map((g) => g.rule.risk));
+  const close = () => (confirming.value = false);
+  return (
+    <div class="overlay" onClick={close}>
+      <div class="dialog wide" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <h2>{t("dk.confirm.title", { n: picked.value.size, v: fmtBytes(pickedSize.value) })}</h2>
+        <ul class="plain confirm-list">
+          {groups.map((g) => (
+            <li>
+              <div class="usage-head">
+                <span>
+                  <b>{title(g.rule)}</b>
+                  {g.n > 1 && <span class="count">{t("dk.items", { n: g.n })}</span>}
+                </span>
+                <span class="nowrap">
+                  <RiskBadge risk={g.rule.risk} /> <b>{fmtBytes(g.size)}</b>
+                </span>
+              </div>
+              {g.rule.risk > 0 && <div class="muted small">{text(g.rule)}</div>}
+            </li>
+          ))}
+        </ul>
+        <p class="muted">{t("dk.confirm.note")}</p>
+        {risk >= 1 && (
+          <label class="check">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck((e.target as HTMLInputElement).checked)} />
+            {t("dk.confirm.ack")}
+          </label>
+        )}
+        <div class="dialog-actions">
+          <button type="button" class="btn" onClick={close} autoFocus>
+            {t("confirm.cancel")}
+          </button>
+          <button type="button" class="btn danger" disabled={risk >= 1 && !ack} onClick={runClean}>
+            {t("dk.clean")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ page
+
+export function Disk() {
+  useEffect(() => {
+    wire();
+  }, []);
+  const s = summary.value;
+  const p = progress.value;
+  const freedTotal = [...cleaned.value.values()].reduce((a, b) => a + b, 0);
+  return (
+    <div class="dashboard disk">
+      <div class="panel disk-top">
+        <div class="drives">
+          {drives.value.map((d) => (
+            <DriveCard d={d} />
+          ))}
+          <div class="grow" />
+          {scanning.value ? (
+            <button type="button" class="btn" onClick={() => api.diskCancel()}>
+              <Icon name="close" size={13} /> {t("dk.cancel")}
+            </button>
+          ) : (
+            <button type="button" class="btn primary" disabled={!target.value} onClick={startScan}>
+              <Icon name={s && s.target === target.value ? "refresh" : "search"} size={13} /> {t(s && s.target === target.value ? "dk.rescan" : "dk.scan", { d: targetName.value })}
+            </button>
+          )}
+        </div>
+        <Scope />
+        {scanning.value && p && (
+          <div class="scan-progress" role="status">
+            <div class="meter busy">
+              <div class="fill" />
+            </div>
+            <div>{t("dk.scanning", { d: target.value, n: fmtNum(p.files), v: fmtBytes(p.bytes) })}</div>
+            <div class="muted small mono">{p.path}</div>
+          </div>
+        )}
+        {!scanning.value && !s && (
+          <div class="disk-intro">
+            <p>{t("dk.intro")}</p>
+            {!elevated.value && <p class="muted small">{t("dk.intro.admin")}</p>}
+          </div>
+        )}
+        {s && <Composition s={s} />}
+      </div>
+
+      {s && (
+        <div class="body">
+          <div class="panel table-panel">
+            <div class="toolbar">
+              <div class="tabs" role="tablist">
+                {(["plan", "tree", "files"] as const).map((k) => (
+                  <button type="button" role="tab" aria-selected={tab.value === k} class={tab.value === k ? "active" : ""} onClick={() => (tab.value = k)}>
+                    {t("dk.tab." + k)}
+                  </button>
+                ))}
+              </div>
+              {freedTotal > 0 && <span class="muted small">{t("dk.stale", { v: fmtBytes(freedTotal) })}</span>}
+            </div>
+            {tab.value === "plan" && <Plan s={s} />}
+            {tab.value === "tree" && <Tree s={s} />}
+            {tab.value === "files" && <Files s={s} />}
+            <div class="clean-bar">
+              <span class={picked.value.size ? "" : "muted"}>
+                {picked.value.size ? t("dk.picked", { n: picked.value.size, v: fmtBytes(pickedSize.value) }) : t("dk.picked.none")}
+              </span>
+              <button type="button" class="btn primary" disabled={picked.value.size === 0 || busy.value} onClick={() => (confirming.value = true)}>
+                <Icon name="broom" size={13} /> {t("dk.clean")}
+              </button>
+            </div>
+          </div>
+          <aside class="panel side detail">
+            <Side s={s} />
+          </aside>
+        </div>
+      )}
+      <CleanDialog />
+    </div>
+  );
+}

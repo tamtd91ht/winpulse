@@ -1,0 +1,178 @@
+# name|category|risk(C/H/M/L/S)|expected in Windows dir(1/0)|vi|en|kill note vi|kill note en
+system|kernel|C|0|Nhân Windows (NT Kernel) và các driver thiết bị.|The Windows NT kernel and device drivers.|Không thể kết thúc. Nếu bị dừng, máy sẽ sập ngay lập tức.|Cannot be ended. Stopping it crashes the machine instantly.
+registry|kernel|C|0|Tiến trình nhân giữ dữ liệu Registry trong bộ nhớ.|Kernel process that holds Registry data in memory.||
+memory compression|kernel|C|0|Kho nén bộ nhớ của Windows. Dung lượng lớn ở đây nghĩa là Windows đang nén RAM để tránh ghi ra ổ đĩa.|Windows memory compression store. A large size means Windows is compressing RAM to avoid paging to disk.|Không thể kết thúc. Muốn giảm, hãy đóng bớt ứng dụng dùng nhiều RAM.|Cannot be ended. To shrink it, close memory-heavy apps.
+secure system|kernel|C|0|Môi trường bảo mật ảo hoá (VBS) của Windows.|Windows virtualization-based security environment.||
+smss.exe|kernel|C|1|Trình quản lý phiên (Session Manager), khởi tạo các phiên đăng nhập.|Session Manager, creates logon sessions.||
+csrss.exe|kernel|C|1|Tiến trình hệ thống con Win32 (Client/Server Runtime), quản lý cửa sổ console và việc tắt máy.|Client/Server Runtime subsystem, manages consoles and shutdown.|Kết thúc sẽ gây màn hình xanh (BSOD) ngay lập tức.|Ending it causes an immediate blue screen (BSOD).
+wininit.exe|kernel|C|1|Khởi tạo Windows: chạy services.exe và lsass.exe.|Windows start-up process: launches services.exe and lsass.exe.|Kết thúc sẽ gây màn hình xanh (BSOD).|Ending it causes a blue screen (BSOD).
+winlogon.exe|kernel|C|1|Quản lý đăng nhập, khoá màn hình và Ctrl+Alt+Del.|Handles logon, lock screen and Ctrl+Alt+Del.|Kết thúc sẽ đăng xuất hoặc làm sập phiên làm việc, mất mọi dữ liệu chưa lưu.|Ending it logs you out or crashes the session; all unsaved work is lost.
+services.exe|kernel|C|1|Trình quản lý dịch vụ (Service Control Manager), cha của mọi dịch vụ Windows.|Service Control Manager, parent of all Windows services.|Kết thúc sẽ gây màn hình xanh (BSOD).|Ending it causes a blue screen (BSOD).
+lsass.exe|kernel|C|1|Dịch vụ bảo mật cục bộ: xác thực đăng nhập, mật khẩu, token.|Local Security Authority: authenticates logons, passwords and tokens.|Kết thúc sẽ buộc Windows khởi động lại sau 60 giây.|Ending it forces Windows to restart within 60 seconds.
+lsaiso.exe|kernel|C|1|Phần cách ly của LSA (Credential Guard), bảo vệ thông tin đăng nhập.|Isolated LSA (Credential Guard), protects credentials.||
+svchost.exe|system|H|1|Tiến trình chứa các dịch vụ Windows. Mỗi svchost chạy một hoặc nhiều dịch vụ (mạng, âm thanh, cập nhật...). Xem mục Dịch vụ để biết cụ thể.|Host process for Windows services. Each instance runs one or more services (network, audio, update...). See the Services section for which.|Các dịch vụ bên trong sẽ dừng: có thể mất mạng, âm thanh hoặc gây lỗi hệ thống. Một số svchost là thiết yếu và sẽ làm máy khởi động lại.|The hosted services stop: you may lose network, audio or hit system errors. Some instances are essential and will force a restart.
+dwm.exe|system|H|1|Desktop Window Manager: vẽ toàn bộ cửa sổ và hiệu ứng. GPU cao ở đây thường do ứng dụng khác đang vẽ nhiều.|Desktop Window Manager: composes every window and effect. High GPU here usually reflects other apps drawing heavily.|Màn hình sẽ nháy đen rồi Windows tự khởi động lại tiến trình này. Không giải quyết được nguyên nhân gốc.|The screen flashes black, then Windows restarts it. This does not fix the root cause.
+fontdrvhost.exe|system|H|1|Trình điều khiển phông chữ chế độ người dùng.|User-mode font driver host.|Chữ có thể hiển thị lỗi cho đến khi đăng nhập lại.|Text may render incorrectly until you sign in again.
+sihost.exe|system|H|1|Shell Infrastructure Host: nền tảng cho Start, thanh tác vụ, thông báo.|Shell Infrastructure Host: backs Start, taskbar and notifications.|Start menu và thanh tác vụ có thể ngừng hoạt động cho tới khi đăng nhập lại.|Start menu and taskbar may stop working until you sign in again.
+logonui.exe|system|H|1|Giao diện màn hình đăng nhập/khoá.|The sign-in / lock screen UI.||
+explorer.exe|shell|M|1|Windows Explorer: thanh tác vụ, màn hình nền và cửa sổ quản lý tệp.|Windows Explorer: taskbar, desktop and file manager windows.|Thanh tác vụ và màn hình nền biến mất tạm thời, các cửa sổ thư mục bị đóng. Windows thường tự chạy lại; nếu không, mở Task Manager > Run new task > explorer.exe.|Taskbar and desktop disappear temporarily and folder windows close. Windows usually restarts it; if not, use Task Manager > Run new task > explorer.exe.
+taskhostw.exe|system|M|1|Chạy các tác vụ nền theo lịch của Windows.|Host for Windows scheduled background tasks.||
+runtimebroker.exe|system|L|1|Quản lý quyền cho ứng dụng Microsoft Store.|Permission broker for Microsoft Store apps.|An toàn, Windows sẽ tự chạy lại khi cần.|Safe; Windows restarts it on demand.
+ctfmon.exe|system|M|1|Dịch vụ nhập liệu văn bản (bộ gõ, IME, bàn phím cảm ứng).|Text input service (IME, input methods, touch keyboard).|Bộ gõ và việc nhập liệu trong một số ứng dụng (Start, Search) có thể ngừng hoạt động.|Input methods and typing in some apps (Start, Search) may stop working.
+conhost.exe|system|M|1|Cửa sổ console cho các chương trình dòng lệnh.|Console window host for command-line programs.|Chương trình dòng lệnh gắn với nó sẽ bị đóng theo.|The command-line program attached to it closes as well.
+openconsole.exe|system|M|0|Console host của Windows Terminal.|Console host used by Windows Terminal.|Tab terminal tương ứng sẽ bị đóng.|The corresponding terminal tab closes.
+dllhost.exe|system|M|1|COM Surrogate: chạy các thành phần COM (ví dụ tạo ảnh thu nhỏ).|COM Surrogate: runs COM components (e.g. thumbnail generation).||
+audiodg.exe|system|M|1|Bộ xử lý âm thanh của Windows (hiệu ứng, trộn âm).|Windows audio engine (effects and mixing).|Âm thanh bị ngắt trong giây lát rồi tự khôi phục.|Audio drops briefly, then recovers.
+spoolsv.exe|service|M|1|Dịch vụ hàng đợi in.|Print spooler service.|Lệnh in đang chờ sẽ bị huỷ, không in được cho tới khi dịch vụ chạy lại.|Pending print jobs are lost; printing stops until the service restarts.
+searchindexer.exe|service|L|1|Lập chỉ mục tìm kiếm Windows. CPU/ổ đĩa cao tạm thời là bình thường sau khi thêm nhiều tệp.|Windows Search indexer. Temporary high CPU/disk is normal after adding many files.|Tìm kiếm tệp sẽ chậm hơn cho tới khi dịch vụ chạy lại.|File search is slower until the service restarts.
+searchhost.exe|shell|L|1|Giao diện Tìm kiếm của Windows.|The Windows Search UI.|An toàn, sẽ tự chạy lại khi bạn mở Tìm kiếm.|Safe; restarts when you open Search.
+searchprotocolhost.exe|system|L|1|Tiến trình phụ của bộ lập chỉ mục tìm kiếm.|Helper of the search indexer.||
+searchfilterhost.exe|system|L|1|Tiến trình phụ của bộ lập chỉ mục tìm kiếm.|Helper of the search indexer.||
+startmenuexperiencehost.exe|shell|L|1|Giao diện Start menu.|The Start menu UI.|An toàn, tự chạy lại khi mở Start.|Safe; restarts when you open Start.
+shellexperiencehost.exe|shell|L|1|Giao diện thông báo, lịch và các bảng nhanh.|Notification, calendar and flyout UI.||
+textinputhost.exe|shell|L|1|Bàn phím cảm ứng và bảng emoji.|Touch keyboard and emoji panel.||
+applicationframehost.exe|shell|M|1|Khung cửa sổ cho ứng dụng Microsoft Store.|Window frame host for Microsoft Store apps.|Mọi cửa sổ ứng dụng Store đang mở sẽ bị đóng.|All open Store app windows close.
+systemsettings.exe|shell|L|1|Ứng dụng Cài đặt (Settings).|The Settings app.||
+lockapp.exe|shell|L|1|Màn hình khoá.|The lock screen.||
+wudfhost.exe|driver|H|1|Chứa driver chế độ người dùng (cảm biến, USB, vân tay...).|Hosts user-mode drivers (sensors, USB, fingerprint...).|Thiết bị do driver này điều khiển sẽ ngừng hoạt động.|Devices handled by this driver stop working.
+dashost.exe|system|M|1|Ghép nối thiết bị không dây/có dây (Bluetooth, máy in mạng).|Device association framework (Bluetooth, network printers).||
+wmiprvse.exe|system|M|1|WMI Provider Host: cung cấp thông tin hệ thống cho phần mềm khác. CPU cao thường do một ứng dụng đang truy vấn liên tục.|WMI Provider Host: serves system info to other software. High CPU usually means some app is polling it.|Phần mềm đang truy vấn WMI có thể lỗi tạm thời; tiến trình tự chạy lại.|Software querying WMI may fail briefly; the process restarts itself.
+trustedinstaller.exe|system|H|1|Trình cài đặt mô-đun Windows, đang cài hoặc gỡ bản cập nhật.|Windows Modules Installer, installing or removing updates.|Có thể làm hỏng bản cập nhật đang cài. Hãy đợi nó chạy xong.|May corrupt an update in progress. Let it finish.
+tiworker.exe|system|H|1|Tiến trình cài đặt bản cập nhật Windows. CPU/ổ đĩa cao là tạm thời.|Windows Update installation worker. High CPU/disk is temporary.|Có thể làm hỏng bản cập nhật đang cài. Hãy đợi nó chạy xong.|May corrupt an update in progress. Let it finish.
+msiexec.exe|system|H|1|Windows Installer, đang cài hoặc gỡ một phần mềm.|Windows Installer, installing or removing software.|Việc cài đặt dở dang có thể làm phần mềm bị lỗi.|An interrupted install can leave software broken.
+mousocoreworker.exe|system|M|1|Điều phối Windows Update.|Windows Update orchestrator.||
+usoclient.exe|system|M|1|Điều phối Windows Update.|Windows Update orchestrator client.||
+sppsvc.exe|service|M|1|Dịch vụ bảo vệ bản quyền phần mềm Microsoft.|Microsoft Software Protection service.||
+compattelrunner.exe|system|L|1|Thu thập dữ liệu tương thích/telemetry của Windows. Hay gây CPU và ổ đĩa cao theo đợt.|Windows compatibility telemetry. Often causes bursts of CPU and disk use.|An toàn, tác vụ sẽ chạy lại theo lịch.|Safe; the task runs again on schedule.
+securityhealthservice.exe|security|H|1|Dịch vụ Windows Security.|Windows Security health service.||
+securityhealthsystray.exe|security|L|1|Biểu tượng khay của Windows Security.|Windows Security tray icon.|Chỉ mất biểu tượng ở khay, bảo vệ vẫn hoạt động.|Only the tray icon goes away; protection stays on.
+msmpeng.exe|security|H|0|Microsoft Defender Antivirus. CPU cao thường là đang quét; sẽ tự giảm.|Microsoft Defender Antivirus. High CPU usually means a scan in progress; it settles on its own.|Tiến trình được bảo vệ, không thể kết thúc. Không nên tắt phần mềm diệt virus.|Protected process; it cannot be ended. Disabling antivirus is not advised.
+mpdefendercoreservice.exe|security|H|0|Dịch vụ lõi của Microsoft Defender.|Microsoft Defender core service.||
+nissrv.exe|security|H|0|Kiểm tra mạng của Microsoft Defender.|Microsoft Defender network inspection.||
+smartscreen.exe|security|L|1|Bộ lọc SmartScreen kiểm tra tệp và trang web.|SmartScreen filter that checks files and sites.||
+sgrmbroker.exe|security|H|1|Giám sát tính toàn vẹn hệ thống (System Guard).|System Guard runtime monitor.||
+wlanext.exe|driver|H|1|Phần mở rộng driver Wi-Fi.|Wi-Fi driver extension host.|Kết nối Wi-Fi sẽ bị ngắt.|Wi-Fi disconnects.
+unsecapp.exe|system|L|1|Kênh phản hồi WMI cho ứng dụng.|WMI callback sink for applications.||
+vmmem|system|H|0|Bộ nhớ và CPU của máy ảo (WSL2, Docker, Hyper-V, Sandbox).|Memory and CPU of virtual machines (WSL2, Docker, Hyper-V, Sandbox).|Không thể kết thúc trực tiếp. Hãy tắt máy ảo: chạy "wsl --shutdown" hoặc thoát Docker Desktop.|Cannot be ended directly. Shut the VM down: run "wsl --shutdown" or quit Docker Desktop.
+vmmemwsl|system|H|0|Bộ nhớ và CPU của WSL2 (Linux trên Windows).|Memory and CPU of WSL2 (Linux on Windows).|Không thể kết thúc trực tiếp. Chạy "wsl --shutdown" để giải phóng.|Cannot be ended directly. Run "wsl --shutdown" to release it.
+vmwp.exe|system|H|1|Tiến trình của một máy ảo Hyper-V.|Worker process of a Hyper-V virtual machine.|Máy ảo tương ứng bị tắt đột ngột, có thể mất dữ liệu bên trong.|The VM is powered off abruptly; data inside may be lost.
+vmcompute.exe|service|H|1|Dịch vụ điều phối máy ảo và container của Hyper-V.|Hyper-V host compute service for VMs and containers.||
+wslservice.exe|service|M|0|Dịch vụ WSL (Linux trên Windows).|WSL (Linux on Windows) service.|Mọi phiên Linux đang chạy sẽ bị đóng.|All running Linux sessions close.
+wslhost.exe|dev|M|0|Tiến trình nối giữa Windows và một phiên WSL.|Bridge between Windows and a WSL session.||
+wsl.exe|dev|M|0|Phiên WSL (Linux trên Windows).|A WSL (Linux on Windows) session.||
+com.docker.backend.exe|dev|M|0|Phần lõi của Docker Desktop.|Docker Desktop backend.|Mọi container đang chạy sẽ dừng.|All running containers stop.
+docker desktop.exe|dev|L|0|Giao diện Docker Desktop.|Docker Desktop UI.||
+taskmgr.exe|util|S|1|Task Manager của Windows.|Windows Task Manager.||
+cmd.exe|dev|M|1|Command Prompt.|Command Prompt.|Lệnh đang chạy trong cửa sổ này sẽ bị dừng.|Any command running in this window stops.
+powershell.exe|dev|M|1|Windows PowerShell.|Windows PowerShell.|Script hoặc lệnh đang chạy sẽ bị dừng.|Any running script or command stops.
+pwsh.exe|dev|M|0|PowerShell 7.|PowerShell 7.|Script hoặc lệnh đang chạy sẽ bị dừng.|Any running script or command stops.
+windowsterminal.exe|dev|M|0|Windows Terminal.|Windows Terminal.|Mọi tab và lệnh đang chạy bên trong sẽ bị đóng.|All tabs and the commands running in them close.
+chrome.exe|browser|M|0|Google Chrome. Mỗi tab, tiện ích mở rộng và thành phần chạy trong một tiến trình riêng.|Google Chrome. Each tab, extension and component runs in its own process.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất. Kết thúc từng tiến trình con chỉ làm sập một tab hoặc tiện ích.|Closes all tabs; unsaved form input is lost. Ending a single child process only crashes one tab or extension.
+msedge.exe|browser|M|0|Microsoft Edge. Mỗi tab và tiện ích mở rộng chạy trong một tiến trình riêng.|Microsoft Edge. Each tab and extension runs in its own process.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất.|Closes all tabs; unsaved form input is lost.
+firefox.exe|browser|M|0|Mozilla Firefox.|Mozilla Firefox.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất.|Closes all tabs; unsaved form input is lost.
+brave.exe|browser|M|0|Trình duyệt Brave.|Brave browser.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất.|Closes all tabs; unsaved form input is lost.
+opera.exe|browser|M|0|Trình duyệt Opera.|Opera browser.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất.|Closes all tabs; unsaved form input is lost.
+browser.exe|browser|M|0|Trình duyệt Cốc Cốc.|Cốc Cốc browser.|Đóng mọi tab; biểu mẫu đang nhập dở sẽ mất.|Closes all tabs; unsaved form input is lost.
+msedgewebview2.exe|runtime|M|0|WebView2: thành phần web nhúng mà nhiều ứng dụng dùng để vẽ giao diện (Teams, Outlook, Widgets...).|WebView2: the embedded web runtime many apps use for their UI (Teams, Outlook, Widgets...).|Giao diện của ứng dụng đang dùng nó sẽ trắng hoặc bị sập.|The UI of the app using it goes blank or crashes.
+code.exe|dev|M|0|Visual Studio Code. Gồm nhiều tiến trình: cửa sổ, extension host, language server, terminal.|Visual Studio Code. Made of several processes: windows, extension host, language servers, terminals.|Thay đổi chưa lưu có thể mất; terminal tích hợp và tác vụ đang chạy sẽ dừng.|Unsaved changes may be lost; integrated terminals and running tasks stop.
+cursor.exe|dev|M|0|Trình soạn mã Cursor.|Cursor code editor.|Thay đổi chưa lưu có thể mất.|Unsaved changes may be lost.
+devenv.exe|dev|M|0|Microsoft Visual Studio.|Microsoft Visual Studio.|Thay đổi chưa lưu sẽ mất; phiên debug bị dừng.|Unsaved changes are lost; debugging stops.
+idea64.exe|dev|M|0|IntelliJ IDEA.|IntelliJ IDEA.|Thay đổi chưa lưu có thể mất.|Unsaved changes may be lost.
+webstorm64.exe|dev|M|0|WebStorm.|WebStorm.|Thay đổi chưa lưu có thể mất.|Unsaved changes may be lost.
+pycharm64.exe|dev|M|0|PyCharm.|PyCharm.|Thay đổi chưa lưu có thể mất.|Unsaved changes may be lost.
+rider64.exe|dev|M|0|JetBrains Rider.|JetBrains Rider.|Thay đổi chưa lưu có thể mất.|Unsaved changes may be lost.
+studio64.exe|dev|M|0|Android Studio.|Android Studio.|Thay đổi chưa lưu có thể mất; quá trình build bị dừng.|Unsaved changes may be lost; builds stop.
+qemu-system-x86_64.exe|dev|M|0|Máy ảo Android (Emulator).|Android Emulator virtual machine.|Máy ảo bị tắt đột ngột.|The emulator powers off abruptly.
+node.exe|dev|M|0|Node.js: thường là máy chủ dev, công cụ build hoặc tiến trình phụ của một ứng dụng.|Node.js: usually a dev server, a build tool, or a helper of some app.|Máy chủ hoặc script đang chạy sẽ dừng. Xem dòng lệnh để biết nó là gì.|The running server or script stops. Check the command line to see what it is.
+bun.exe|dev|M|0|Bun (JavaScript runtime).|Bun JavaScript runtime.|Máy chủ hoặc script đang chạy sẽ dừng.|The running server or script stops.
+python.exe|dev|M|0|Trình thông dịch Python đang chạy một script.|Python interpreter running a script.|Script đang chạy sẽ dừng, kết quả chưa lưu sẽ mất.|The running script stops; unsaved results are lost.
+pythonw.exe|dev|M|0|Python chạy nền (không có cửa sổ).|Python running without a console window.|Script đang chạy sẽ dừng.|The running script stops.
+java.exe|dev|M|0|Máy ảo Java đang chạy một ứng dụng hoặc công cụ build (Gradle, Maven).|Java VM running an application or build tool (Gradle, Maven).|Ứng dụng hoặc quá trình build đang chạy sẽ dừng.|The running application or build stops.
+javaw.exe|dev|M|0|Ứng dụng Java có giao diện.|A Java GUI application.|Dữ liệu chưa lưu trong ứng dụng sẽ mất.|Unsaved data in the application is lost.
+dotnet.exe|dev|M|0|.NET đang chạy một ứng dụng hoặc công cụ build.|.NET running an application or build tool.|Ứng dụng hoặc quá trình build đang chạy sẽ dừng.|The running application or build stops.
+msbuild.exe|dev|L|0|Công cụ build của Microsoft.|Microsoft build engine.|Quá trình build bị dừng, có thể chạy lại.|The build stops; you can run it again.
+vbcscompiler.exe|dev|L|0|Máy chủ biên dịch C#/VB, giữ lại để build nhanh hơn.|C#/VB compiler server kept alive for faster builds.|An toàn, sẽ tự chạy lại ở lần build sau.|Safe; restarts on the next build.
+rust-analyzer.exe|dev|L|0|Language server cho Rust trong trình soạn mã.|Rust language server used by editors.|Gợi ý mã Rust tạm mất, trình soạn mã sẽ khởi động lại nó.|Rust code intelligence drops briefly; the editor restarts it.
+cargo.exe|dev|L|0|Công cụ build của Rust.|Rust build tool.|Quá trình build bị dừng, có thể chạy lại.|The build stops; you can run it again.
+rustc.exe|dev|L|0|Trình biên dịch Rust.|Rust compiler.|Quá trình build bị dừng, có thể chạy lại.|The build stops; you can run it again.
+git.exe|dev|L|0|Git đang thực hiện một thao tác.|Git performing an operation.|Thao tác dở dang (clone, fetch...) bị huỷ.|The operation in progress (clone, fetch...) is aborted.
+adb.exe|dev|S|0|Android Debug Bridge.|Android Debug Bridge.||
+claude.exe|dev|M|0|Ứng dụng Claude.|The Claude app.|Phiên làm việc đang chạy sẽ bị dừng.|Any running session stops.
+postgres.exe|dev|M|0|Máy chủ cơ sở dữ liệu PostgreSQL.|PostgreSQL database server.|Ứng dụng đang kết nối sẽ lỗi; giao dịch dở dang bị huỷ.|Connected apps fail; in-flight transactions roll back.
+mysqld.exe|dev|M|0|Máy chủ cơ sở dữ liệu MySQL.|MySQL database server.|Ứng dụng đang kết nối sẽ lỗi; có nguy cơ hỏng bảng dữ liệu.|Connected apps fail; tables risk corruption.
+mongod.exe|dev|M|0|Máy chủ cơ sở dữ liệu MongoDB.|MongoDB database server.|Ứng dụng đang kết nối sẽ lỗi.|Connected apps fail.
+sqlservr.exe|dev|M|0|Microsoft SQL Server.|Microsoft SQL Server.|Ứng dụng đang kết nối sẽ lỗi; giao dịch dở dang bị huỷ.|Connected apps fail; in-flight transactions roll back.
+redis-server.exe|dev|M|0|Máy chủ Redis.|Redis server.|Dữ liệu chưa ghi xuống đĩa sẽ mất.|Data not yet persisted is lost.
+nginx.exe|dev|L|0|Máy chủ web Nginx.|Nginx web server.||
+httpd.exe|dev|L|0|Máy chủ web Apache.|Apache web server.||
+ms-teams.exe|comm|M|0|Microsoft Teams.|Microsoft Teams.|Cuộc gọi hoặc cuộc họp đang diễn ra sẽ bị ngắt.|Any ongoing call or meeting drops.
+teams.exe|comm|M|0|Microsoft Teams (bản cũ).|Microsoft Teams (classic).|Cuộc gọi hoặc cuộc họp đang diễn ra sẽ bị ngắt.|Any ongoing call or meeting drops.
+slack.exe|comm|L|0|Slack.|Slack.|Cuộc gọi đang diễn ra sẽ bị ngắt; tin nhắn đang soạn có thể mất.|Ongoing calls drop; a draft message may be lost.
+discord.exe|comm|L|0|Discord.|Discord.|Cuộc gọi thoại đang diễn ra sẽ bị ngắt.|Any ongoing voice call drops.
+zalo.exe|comm|L|0|Zalo.|Zalo.|Cuộc gọi đang diễn ra sẽ bị ngắt; bạn sẽ không nhận thông báo tin nhắn.|Ongoing calls drop; you stop receiving message notifications.
+telegram.exe|comm|L|0|Telegram.|Telegram.||
+whatsapp.exe|comm|L|0|WhatsApp.|WhatsApp.||
+viber.exe|comm|L|0|Viber.|Viber.||
+skype.exe|comm|L|0|Skype.|Skype.|Cuộc gọi đang diễn ra sẽ bị ngắt.|Any ongoing call drops.
+zoom.exe|comm|M|0|Zoom.|Zoom.|Cuộc họp đang diễn ra sẽ bị ngắt.|Any ongoing meeting drops.
+outlook.exe|office|M|0|Microsoft Outlook.|Microsoft Outlook.|Email đang soạn chưa lưu có thể mất.|An unsaved draft may be lost.
+olk.exe|office|M|0|Outlook (bản mới).|Outlook (new).|Email đang soạn chưa lưu có thể mất.|An unsaved draft may be lost.
+winword.exe|office|M|0|Microsoft Word.|Microsoft Word.|Tài liệu chưa lưu sẽ mất (có thể khôi phục một phần nhờ AutoRecover).|Unsaved documents are lost (AutoRecover may restore part).
+excel.exe|office|M|0|Microsoft Excel.|Microsoft Excel.|Bảng tính chưa lưu sẽ mất (có thể khôi phục một phần nhờ AutoRecover).|Unsaved workbooks are lost (AutoRecover may restore part).
+powerpnt.exe|office|M|0|Microsoft PowerPoint.|Microsoft PowerPoint.|Bản trình chiếu chưa lưu sẽ mất.|Unsaved presentations are lost.
+onenote.exe|office|L|0|Microsoft OneNote.|Microsoft OneNote.||
+officeclicktorun.exe|service|M|0|Dịch vụ cập nhật và chạy Microsoft Office.|Microsoft Office Click-to-Run update and streaming service.|Ứng dụng Office đang mở có thể gặp lỗi.|Open Office apps may misbehave.
+acrobat.exe|office|M|0|Adobe Acrobat.|Adobe Acrobat.|Thay đổi chưa lưu trong PDF sẽ mất.|Unsaved PDF edits are lost.
+acrord32.exe|office|L|0|Adobe Acrobat Reader.|Adobe Acrobat Reader.||
+notepad.exe|office|M|0|Notepad.|Notepad.|Nội dung chưa lưu có thể mất.|Unsaved text may be lost.
+notepad++.exe|office|L|0|Notepad++.|Notepad++.|Notepad++ thường tự giữ lại nội dung chưa lưu.|Notepad++ usually keeps unsaved content.
+unikeynt.exe|util|L|0|Bộ gõ tiếng Việt UniKey.|UniKey Vietnamese input method.|Không gõ được tiếng Việt cho tới khi mở lại UniKey.|Vietnamese typing stops until you reopen UniKey.
+evkey64.exe|util|L|0|Bộ gõ tiếng Việt EVKey.|EVKey Vietnamese input method.|Không gõ được tiếng Việt cho tới khi mở lại EVKey.|Vietnamese typing stops until you reopen EVKey.
+spotify.exe|media|L|0|Spotify.|Spotify.|Nhạc đang phát sẽ dừng.|Playback stops.
+vlc.exe|media|L|0|Trình phát VLC.|VLC media player.||
+obs64.exe|media|M|0|OBS Studio.|OBS Studio.|Bản ghi hoặc buổi phát trực tiếp đang chạy sẽ bị ngắt, tệp ghi có thể hỏng.|An active recording or stream is cut; the recording file may be corrupted.
+photoshop.exe|media|M|0|Adobe Photoshop.|Adobe Photoshop.|Tệp chưa lưu sẽ mất.|Unsaved files are lost.
+figma.exe|media|L|0|Figma.|Figma.||
+steam.exe|game|L|0|Steam.|Steam.|Trò chơi đang chạy qua Steam có thể bị đóng; tải xuống bị dừng.|Games running through Steam may close; downloads stop.
+steamwebhelper.exe|game|L|0|Thành phần web của Steam (cửa hàng, thư viện).|Steam's web component (store, library).||
+epicgameslauncher.exe|game|L|0|Epic Games Launcher.|Epic Games Launcher.||
+onedrive.exe|cloud|L|0|Đồng bộ OneDrive.|OneDrive sync client.|Đồng bộ tệp tạm dừng cho tới khi mở lại OneDrive.|File sync pauses until OneDrive is reopened.
+googledrivefs.exe|cloud|L|0|Google Drive cho máy tính.|Google Drive for desktop.|Ổ Google Drive bị ngắt, đồng bộ tạm dừng.|The Drive volume disconnects and sync pauses.
+dropbox.exe|cloud|L|0|Đồng bộ Dropbox.|Dropbox sync client.|Đồng bộ tệp tạm dừng.|File sync pauses.
+googleupdate.exe|updater|S|0|Trình cập nhật của Google.|Google updater.|An toàn, sẽ tự chạy lại theo lịch.|Safe; it runs again on schedule.
+googlecrashhandler.exe|updater|S|0|Gửi báo cáo lỗi của Google.|Google crash reporter.||
+googlecrashhandler64.exe|updater|S|0|Gửi báo cáo lỗi của Google.|Google crash reporter.||
+updater.exe|updater|S|0|Trình cập nhật của một ứng dụng (thường là Chrome).|An application updater (often Chrome's).||
+software_reporter_tool.exe|updater|S|0|Công cụ dọn dẹp của Chrome. Hay gây CPU cao theo đợt.|Chrome cleanup tool. Known for bursts of high CPU.|An toàn.|Safe.
+microsoftedgeupdate.exe|updater|S|0|Trình cập nhật Microsoft Edge.|Microsoft Edge updater.|An toàn, sẽ tự chạy lại theo lịch.|Safe; it runs again on schedule.
+adobearm.exe|updater|S|0|Trình cập nhật Adobe Reader.|Adobe Reader updater.||
+jusched.exe|updater|S|0|Trình cập nhật Java.|Java update scheduler.||
+widgets.exe|shell|S|0|Bảng Widgets của Windows.|Windows Widgets board.|An toàn, tự chạy lại khi mở Widgets.|Safe; restarts when you open Widgets.
+widgetservice.exe|shell|S|0|Dịch vụ nền của Widgets.|Widgets background service.||
+phoneexperiencehost.exe|shell|S|0|Phone Link (liên kết điện thoại).|Phone Link.|Thông báo từ điện thoại tạm ngừng.|Phone notifications pause.
+crossdeviceservice.exe|shell|S|0|Dịch vụ liên kết thiết bị của Windows.|Windows cross-device service.||
+gamebar.exe|shell|S|0|Xbox Game Bar.|Xbox Game Bar.||
+gamebarftserver.exe|shell|S|0|Thành phần nền của Xbox Game Bar.|Xbox Game Bar background component.||
+gamingservices.exe|service|L|0|Dịch vụ Xbox/Game Pass.|Xbox / Game Pass services.|Trò chơi Game Pass đang chạy có thể gặp lỗi.|Running Game Pass titles may fail.
+copilot.exe|shell|S|0|Microsoft Copilot.|Microsoft Copilot.||
+igfxem.exe|vendor|L|0|Thành phần driver đồ hoạ Intel.|Intel graphics driver component.||
+igfxcuiservice.exe|vendor|L|0|Dịch vụ bảng điều khiển đồ hoạ Intel.|Intel graphics control panel service.||
+nvcontainer.exe|vendor|L|0|Dịch vụ nền của NVIDIA.|NVIDIA background container.|Các tính năng NVIDIA (overlay, cập nhật) tạm ngừng.|NVIDIA features (overlay, updates) pause.
+nvdisplay.container.exe|vendor|M|0|Dịch vụ hiển thị của NVIDIA.|NVIDIA display container.|Bảng điều khiển NVIDIA ngừng hoạt động.|NVIDIA Control Panel stops working.
+nvidia share.exe|vendor|S|0|Lớp phủ NVIDIA (ghi hình, ShadowPlay).|NVIDIA overlay (recording, ShadowPlay).||
+radeonsoftware.exe|vendor|L|0|Phần mềm AMD Radeon.|AMD Radeon Software.||
+rtkauduservice64.exe|vendor|M|0|Dịch vụ âm thanh Realtek.|Realtek audio service.|Một số tính năng âm thanh (nhận diện jack, hiệu ứng) có thể ngừng.|Some audio features (jack detection, effects) may stop.
+supportassistagent.exe|vendor|S|0|Dell SupportAssist.|Dell SupportAssist.||
+anydesk.exe|util|M|0|Điều khiển từ xa AnyDesk.|AnyDesk remote desktop.|Phiên điều khiển từ xa đang kết nối sẽ bị ngắt.|Any active remote session disconnects.
+teamviewer.exe|util|M|0|Điều khiển từ xa TeamViewer.|TeamViewer remote desktop.|Phiên điều khiển từ xa đang kết nối sẽ bị ngắt.|Any active remote session disconnects.
+teamviewer_service.exe|service|M|0|Dịch vụ TeamViewer.|TeamViewer service.|Không thể kết nối từ xa tới máy này cho tới khi dịch vụ chạy lại.|Remote access to this PC stops until the service restarts.
+ultraviewer_desktop.exe|util|M|0|Điều khiển từ xa UltraViewer.|UltraViewer remote desktop.|Phiên điều khiển từ xa đang kết nối sẽ bị ngắt.|Any active remote session disconnects.
+openvpn.exe|util|M|0|Kết nối VPN (OpenVPN).|OpenVPN connection.|Kết nối VPN bị ngắt.|The VPN disconnects.
+wireguard.exe|util|M|0|Kết nối VPN (WireGuard).|WireGuard VPN.|Kết nối VPN bị ngắt.|The VPN disconnects.
+tailscaled.exe|service|M|0|Dịch vụ mạng Tailscale.|Tailscale network service.|Kết nối Tailscale bị ngắt.|Tailscale connectivity drops.
+avp.exe|security|H|0|Kaspersky Antivirus.|Kaspersky Antivirus.||
+avastsvc.exe|security|H|0|Avast Antivirus.|Avast Antivirus.||
+avgsvc.exe|security|H|0|AVG Antivirus.|AVG Antivirus.||
+ekrn.exe|security|H|0|ESET Security.|ESET Security.||
+bdservicehost.exe|security|H|0|Bitdefender.|Bitdefender.||
+mbamservice.exe|security|H|0|Malwarebytes.|Malwarebytes.||
