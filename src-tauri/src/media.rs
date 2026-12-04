@@ -154,7 +154,7 @@ impl MediaState {
 // ------------------------------------------------------------------ files from Explorer
 
 fn inbox() -> Option<PathBuf> {
-    Some(Path::new(&std::env::var_os("APPDATA")?).join("com.winpulse.app").join("compress-inbox.txt"))
+    Some(Path::new(&std::env::var_os("APPDATA")?).join("com.winpulse.desktop").join("compress-inbox.txt"))
 }
 
 /// Called by a second launch (`winpulse --compress <file>`): leaves the path for the running app.

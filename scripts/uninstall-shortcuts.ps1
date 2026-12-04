@@ -1,6 +1,6 @@
 # Go "WinPulse": dung app, xoa shortcut, thu muc cai dat va muc
 # "Khoi dong cung Windows". Cau hinh va nhat ky cua nguoi dung
-# (%APPDATA%\com.winpulse.app) duoc GIU LAI.
+# (%APPDATA%\com.winpulse.desktop) duoc GIU LAI.
 #
 # Luu y: giu file nay ASCII-only (xem install-shortcuts.ps1).
 
@@ -49,4 +49,4 @@ Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations' -ErrorAction Silen
 }
 
 Write-Host ''
-Write-Host 'Xong. Cau hinh cua ban van con trong %APPDATA%\com.winpulse.app.'
+Write-Host 'Xong. Cau hinh cua ban van con trong %APPDATA%\com.winpulse.desktop.'
