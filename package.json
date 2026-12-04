@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "desktop:build": "tauri build",
+    "desktop:update": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-desktop.ps1",
     "desktop:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcuts.ps1",
     "desktop:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall-shortcuts.ps1"
   },

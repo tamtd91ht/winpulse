@@ -18,6 +18,13 @@
 # Luu y: giu file nay ASCII-only - Windows PowerShell 5.1 doc file khong BOM theo
 # ANSI codepage, tieng Viet co dau se thanh mojibake.
 
+# Loi tat khong tro thang vao exe ma vao launch.vbs -> launch.ps1 trong thu muc
+# cai: moi lan mo, launcher so source trong repo voi ban dang cai, khac thi build +
+# cai lai (update-desktop.ps1) roi moi chay. -Stamp la dau van tay source ma
+# update-desktop.ps1 da lay truoc khi build.
+
+param([string]$Stamp = '')
+
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -79,6 +86,24 @@ try {
 }
 Write-Host "Da cai: $exe"
 
+# Launcher va duong dan repo de no biet source nam o dau.
+Copy-Item (Join-Path $PSScriptRoot 'launch.ps1') $installDir -Force
+Copy-Item (Join-Path $PSScriptRoot 'launch.vbs') $installDir -Force
+Set-Content (Join-Path $installDir 'source-path.txt') $repoRoot -Encoding UTF8
+
+# Cai tay (khong co -Stamp): chi coi ban nay la moi nhat khi exe duoc build sau lan
+# sua source cuoi cung; khong thi bo dau de launcher tu build lai o lan mo toi.
+. (Join-Path $PSScriptRoot 'source-stamp.ps1')
+$stampFile = Join-Path $installDir 'source-stamp.txt'
+if (-not $Stamp -and (Get-Item $built).LastWriteTimeUtc -ge (Get-SourceNewest $repoRoot)) {
+  $Stamp = Get-SourceStamp $repoRoot
+}
+if ($Stamp) {
+  Set-Content $stampFile $Stamp -Encoding ASCII
+} elseif (Test-Path $stampFile) {
+  Remove-Item $stampFile -Force
+}
+
 $links = @(
   (Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"),
   (Join-Path ([Environment]::GetFolderPath('StartMenu')) "Programs\$name.lnk")
@@ -87,7 +112,8 @@ $links = @(
 $ws = New-Object -ComObject WScript.Shell
 foreach ($lnk in $links) {
   $sc = $ws.CreateShortcut($lnk)
-  $sc.TargetPath = $exe
+  $sc.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'
+  $sc.Arguments  = '"' + (Join-Path $installDir 'launch.vbs') + '"'
   $sc.WorkingDirectory = $installDir
   $sc.WindowStyle = 1
   $sc.IconLocation = "$exe,0"
@@ -99,4 +125,5 @@ foreach ($lnk in $links) {
 Write-Host ''
 Write-Host "Xong. Double-click '$name' ngoai Desktop, hoac nhan nut Windows go '$name'."
 Write-Host '(Windows Search co the can vai chuc giay de index shortcut moi.)'
+Write-Host 'Moi lan mo, app tu build lai neu source trong repo da thay doi.'
 Write-Host 'Dong cua so thi app van chay nen o khay he thong; chuot phai bieu tuong de thoat.'

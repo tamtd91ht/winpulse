@@ -23,8 +23,11 @@ Cài thành app desktop trên máy đang build (lối tắt ở Desktop và Star
 ```
 pnpm desktop:build      # = tauri build
 pnpm desktop:install    # copy vào %LOCALAPPDATA%\Programs\WinPulse và tạo lối tắt
+pnpm desktop:update     # build + cài đè trong một lệnh
 pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 ```
+
+Lối tắt luôn chạy bản khớp với source trong repo: mỗi lần mở, nó so source với bản đang cài; nếu source đã đổi (sửa tay hay `git pull`) thì tự build và cài lại rồi mới mở app, build lỗi thì mở bản cũ.
 
 ## Kiến trúc
 
