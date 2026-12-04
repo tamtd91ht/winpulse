@@ -12,7 +12,10 @@ const FAB = 48;
 const EDGE = 12;
 const PANEL_W = 400;
 const PANEL_H = 540;
+const MIN_W = 300;
+const MIN_H = 320;
 const KEY = "winpulse.dock";
+const SIZE_KEY = "winpulse.dock.size";
 
 interface Msg {
   role: "user" | "assistant";
@@ -31,6 +34,18 @@ function stored(): { x: number; y: number } | null {
   }
 }
 
+function storedSize(): { w: number; h: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIZE_KEY) || "null");
+    if (v && typeof v.w === "number" && typeof v.h === "number") return { w: Math.max(MIN_W, v.w), h: Math.max(MIN_H, v.h) };
+  } catch {
+    // fall through to the default
+  }
+  return { w: PANEL_W, h: PANEL_H };
+}
+
+/** The size the user gave the panel; the window may still be too small for it. */
+const psize = signal(storedSize());
 /** Top-left corner of the button; null means "bottom right", wherever that is for this window size. */
 const pos = signal<{ x: number; y: number } | null>(stored());
 const size = signal({ w: window.innerWidth, h: window.innerHeight });
@@ -56,8 +71,8 @@ function place() {
 /** The panel sits beside the button, on whichever side has room. */
 function panelPlace(b: { x: number; y: number }) {
   const { w, h } = size.value;
-  const pw = Math.min(PANEL_W, w - 2 * EDGE);
-  const ph = Math.min(PANEL_H, h - 2 * EDGE);
+  const pw = Math.min(psize.value.w, w - 2 * EDGE);
+  const ph = Math.min(psize.value.h, h - 2 * EDGE);
   const fit = (left: number, top: number) => ({ left: clamp(left, EDGE, w - pw - EDGE), top: clamp(top, EDGE, h - ph - EDGE), width: pw, height: ph });
   const aligned = b.x + FAB / 2 > w / 2 ? b.x + FAB - pw : b.x;
   const above = b.y - ph - 10;
@@ -173,6 +188,40 @@ function Panel({ at }: { at: { x: number; y: number } }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [msgs.value, busy.value]);
   const p = panelPlace(at);
+  // The panel grows away from the button: only the edges on its far side can be dragged.
+  const hx = p.left + p.width / 2 >= at.x + FAB / 2 ? 1 : -1;
+  const hy = p.top + p.height / 2 >= at.y + FAB / 2 ? 1 : -1;
+  const rs = useRef<{ left: number; top: number; right: number; bottom: number } | null>(null);
+  const grip = (ax: boolean, ay: boolean) => ({
+    class: `dock-grip ${ax ? (hx > 0 ? "e" : "w") : ""} ${ay ? (hy > 0 ? "s" : "n") : ""}`,
+    title: t("ch.resize"),
+    onPointerDown: (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      rs.current = { left: p.left, top: p.top, right: p.left + p.width, bottom: p.top + p.height };
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const r = rs.current;
+      if (!r) return;
+      const { w, h } = size.value;
+      // The dragged edge follows the pointer and stops at the window edge; the opposite edge stays put.
+      const pw = ax ? clamp(hx > 0 ? e.clientX - r.left : r.right - e.clientX, MIN_W, hx > 0 ? w - EDGE - r.left : r.right - EDGE) : r.right - r.left;
+      const ph = ay ? clamp(hy > 0 ? e.clientY - r.top : r.bottom - e.clientY, MIN_H, hy > 0 ? h - EDGE - r.top : r.bottom - EDGE) : r.bottom - r.top;
+      psize.value = { w: Math.round(pw), h: Math.round(ph) };
+    },
+    onPointerUp: (e: PointerEvent) => {
+      if (!rs.current) return;
+      rs.current = null;
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      localStorage.setItem(SIZE_KEY, JSON.stringify(psize.value));
+    },
+    onPointerCancel: () => (rs.current = null),
+    onDblClick: () => {
+      psize.value = { w: PANEL_W, h: PANEL_H };
+      localStorage.removeItem(SIZE_KEY);
+    },
+  });
   const missing = claude.value && !claude.value.found;
   const last = msgs.value[msgs.value.length - 1];
   const waiting = busy.value && last?.role === "user";
@@ -268,6 +317,9 @@ function Panel({ at }: { at: { x: number; y: number } }) {
           )}
         </div>
       </footer>
+      <div {...grip(true, false)} />
+      <div {...grip(false, true)} />
+      <div {...grip(true, true)} />
     </section>
   );
 }

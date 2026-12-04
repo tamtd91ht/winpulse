@@ -121,6 +121,7 @@ const D: Record<string, [string, string]> = {
   "ch.title": ["Trợ lý AI", "AI assistant"],
   "ch.cleanup": ["Dọn thư mục", "Clean a folder"],
   "ch.cleanup.d": ["Mở trang tìm tệp rác trong thư mục bạn cấp quyền: tệp trùng, ảnh giống nhau, ảnh trống… và nhờ Claude xem giúp.", "Opens the page that finds junk in a folder you grant: duplicates, look-alike pictures, blank pictures… with Claude's review."],
+  "ch.resize": ["Kéo để đổi kích thước (bấm đúp để về mặc định)", "Drag to resize (double-click to reset)"],
   "ch.clear": ["Xoá cuộc trò chuyện", "Clear the conversation"],
   "ch.hello": ["Hỏi bất cứ điều gì về máy tính hoặc về ứng dụng này.", "Ask anything about this PC or this app."],
   "ch.s1": ["Màn hình này đang cho tôi biết điều gì?", "What is this screen telling me?"],

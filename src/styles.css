@@ -2199,3 +2199,77 @@ table.tree .w-check input {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
+
+/* Resize grips sit on the panel's edges away from the button. */
+.dock-grip {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.dock-grip.e,
+.dock-grip.w {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.dock-grip.n,
+.dock-grip.s {
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.dock-grip.e {
+  right: 0;
+}
+.dock-grip.w {
+  left: 0;
+}
+.dock-grip.n {
+  top: 0;
+}
+.dock-grip.s {
+  bottom: 0;
+}
+.dock-grip.e.s,
+.dock-grip.e.n,
+.dock-grip.w.s,
+.dock-grip.w.n {
+  /* Larger than the rounded corner, which clips what lies outside it. */
+  width: 22px;
+  height: 22px;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  z-index: 3;
+}
+.dock-grip.e.s {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+.dock-grip.w.n {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.dock-grip.e.n {
+  right: 0;
+  top: 0;
+  cursor: nesw-resize;
+}
+.dock-grip.w.s {
+  left: 0;
+  bottom: 0;
+  cursor: nesw-resize;
+}
+.dock-grip:hover {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+/* The header's buttons win over a corner grip that reaches them. */
+.dock-head button {
+  position: relative;
+  z-index: 4;
+}
