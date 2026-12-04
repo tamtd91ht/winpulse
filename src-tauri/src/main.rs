@@ -602,6 +602,63 @@ fn disk_clean_cancel(state: State<'_, DiskState>) {
     }
 }
 
+/// First half of deleting files picked in the largest-files list: checks them
+/// against the scan and hands back the code the user has to enter.
+#[tauri::command]
+fn disk_delete_prepare(paths: Vec<String>, state: State<'_, DiskState>) -> Result<String, String> {
+    let scan = state.scan.lock().unwrap().clone().ok_or("no_scan")?;
+    if paths.is_empty() || !paths.iter().all(|p| scan.deletable(p)) {
+        return Err("not_allowed".into());
+    }
+    let code = disk::delete_code();
+    *state.delete.lock().unwrap() = Some((code.clone(), paths));
+    Ok(code)
+}
+
+#[derive(Serialize)]
+struct DeleteOutcome {
+    done: Vec<String>,
+    failed: Vec<String>,
+    freed: u64,
+}
+
+/// Second half: only the matching code sends the prepared files to the Recycle Bin.
+/// The list comes from what was prepared, never from this call.
+#[tauri::command(async)]
+fn disk_delete(code: String, app: AppHandle, state: State<'_, DiskState>, shared: State<'_, SharedState>) -> Result<DeleteOutcome, String> {
+    let paths = {
+        let mut slot = state.delete.lock().unwrap();
+        match slot.as_ref() {
+            None => return Err("expired".into()),
+            Some((expected, _)) if *expected != code.trim() => return Err("code".into()),
+            Some(_) => slot.take().unwrap().1,
+        }
+    };
+    let mut out = DeleteOutcome { done: Vec::new(), failed: Vec::new(), freed: 0 };
+    for p in paths {
+        let size = std::fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| m.len());
+        match size {
+            Some(size) if junk::recycle(&p) => {
+                out.freed += size;
+                out.done.push(p);
+            }
+            _ => out.failed.push(p),
+        }
+    }
+    if !out.done.is_empty() {
+        let vi = shared.settings.lock().unwrap().language == "vi";
+        let name = if vi { format!("xoá {} tệp lớn", out.done.len()) } else { format!("deleted {} large files", out.done.len()) };
+        shared.add_log(&[LogEntry { t: now_ms(), rule: String::new(), name, pid: 0, action: "clean".into(), ok: true, detail: format!("freed:{}", out.freed), auto: false }]);
+        let _ = app.emit("log-changed", ());
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn disk_cancel_delete(state: State<'_, DiskState>) {
+    *state.delete.lock().unwrap() = None;
+}
+
 #[tauri::command]
 fn disk_reveal(path: String) -> bool {
     disk::reveal(&path)
@@ -737,6 +794,9 @@ fn main() {
             disk_children,
             disk_clean,
             disk_clean_cancel,
+            disk_delete_prepare,
+            disk_delete,
+            disk_cancel_delete,
             junk::junk_grant,
             junk::junk_revoke,
             junk::junk_pick_dest,
@@ -771,6 +831,7 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(d) = window.app_handle().try_state::<DiskState>() {
                     *d.scan.lock().unwrap() = None;
+                    *d.delete.lock().unwrap() = None;
                     if let Some(p) = d.progress.lock().unwrap().as_ref() {
                         p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                     }

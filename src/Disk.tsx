@@ -26,23 +26,73 @@ const picked = signal<Set<string>>(new Set());
 /// path -> bytes freed in this session.
 const cleaned = signal<Map<string, number>>(new Map());
 const confirming = signal(false);
-/** Pictures, videos and audio ticked in the largest-files list, to be compressed. */
-const mediaPicked = signal<Set<string>>(new Set());
-/** Files inside programs or Windows are left alone: a copy next to them helps nobody. */
-const compressible = (n: DiskNode) => n.file && n.verdict !== 4 && isMedia(n.name);
+/** Files ticked in the largest-files list, to be compressed or deleted. */
+const filePicked = signal<Set<string>>(new Set());
+/** Files inside programs or Windows are left alone: they can be neither deleted nor usefully compressed. */
+const deletable = (n: DiskNode) => n.file && n.verdict !== 4 && !cleaned.value.has(n.path);
+const compressible = (n: DiskNode) => deletable(n) && isMedia(n.name);
 
-function pickMedia(paths: string[], on: boolean) {
-  const s = new Set(mediaPicked.value);
+function pickFiles(paths: string[], on: boolean) {
+  const s = new Set(filePicked.value);
   for (const p of paths) on ? s.add(p) : s.delete(p);
-  mediaPicked.value = s;
+  filePicked.value = s;
 }
 
+/** Only what is still in this list: a new scan may have dropped some. */
+const chosenFiles = (s: DiskSummary) => s.top_files.filter((n) => filePicked.value.has(n.path) && deletable(n));
+
 async function compressPicked(s: DiskSummary) {
-  // Only what is still in this list: a new scan may have dropped some.
-  const paths = s.top_files.filter((n) => mediaPicked.value.has(n.path)).map((n) => n.path);
+  const paths = chosenFiles(s).filter(compressible).map((n) => n.path);
   if (paths.length === 0) return;
-  mediaPicked.value = new Set();
+  pickFiles(paths, false);
   await compressFiles(paths);
+}
+
+/** The delete being confirmed: the files, and the code that has to be entered first. */
+const deleting = signal<{ items: DiskNode[]; code: string; busy: boolean } | null>(null);
+const typed = signal("");
+
+async function askDelete(s: DiskSummary) {
+  const items = chosenFiles(s);
+  if (items.length === 0) return;
+  try {
+    const code = await api.diskDeletePrepare(items.map((n) => n.path));
+    typed.value = "";
+    deleting.value = { items, code, busy: false };
+  } catch (e) {
+    showToast(t("dk.del.err." + String(e)) === "dk.del.err." + String(e) ? String(e) : t("dk.del.err." + String(e)), "error");
+  }
+}
+
+function cancelDelete() {
+  if (deleting.value?.busy) return;
+  deleting.value = null;
+  api.diskCancelDelete();
+}
+
+const codeMatches = () => !!deleting.value && typed.value.trim().toUpperCase() === deleting.value.code;
+
+async function runDelete() {
+  const d = deleting.value;
+  if (!d || d.busy || !codeMatches()) return;
+  deleting.value = { ...d, busy: true };
+  try {
+    const r = await api.diskDelete(typed.value.trim().toUpperCase());
+    const done = new Map(cleaned.value);
+    for (const n of d.items) if (r.done.includes(n.path)) done.set(n.path, n.size);
+    cleaned.value = done;
+    pickFiles(r.done, false);
+    deleting.value = null;
+    if (selected.value?.node && r.done.includes(selected.value.node.path)) selected.value = null;
+    if (r.failed.length) showToast(t("dk.del.partial", { n: fmtNum(r.done.length), f: fmtNum(r.failed.length) }), "error");
+    else showToast(t("dk.del.done", { n: fmtNum(r.done.length), v: fmtBytes(r.freed) }));
+    loadDrives();
+  } catch (e) {
+    const key = "dk.del.err." + String(e);
+    showToast(t(key) === key ? String(e) : t(key), "error");
+    // A wrong code keeps the dialog open; anything else means starting over.
+    deleting.value = String(e) === "code" ? { ...d, busy: false } : null;
+  }
 }
 
 interface CleanJob {
@@ -89,6 +139,8 @@ async function adopt(s: DiskSummary | null) {
   expanded.value = new Set();
   kids.value = new Map();
   picked.value = new Set();
+  filePicked.value = new Set();
+  deleting.value = null;
   if (!s) return;
   target.value = s.target;
   kids.value = new Map([[0, await api.diskChildren(0)]]);
@@ -265,10 +317,10 @@ function stopClean() {
   api.diskCleanCancel();
 }
 
-async function copy(cmd: string) {
+async function copy(cmd: string, said = "dk.copied") {
   try {
     await navigator.clipboard.writeText(cmd);
-    showToast(t("dk.copied"));
+    showToast(t(said));
   } catch {
     /* the command stays selectable on screen */
   }
@@ -520,8 +572,8 @@ function Tree({ s }: { s: DiskSummary }) {
 }
 
 function Files({ s }: { s: DiskSummary }) {
-  const media = s.top_files.filter(compressible).map((n) => n.path);
-  const on = media.filter((p) => mediaPicked.value.has(p)).length;
+  const usable = s.top_files.filter(deletable).map((n) => n.path);
+  const on = usable.filter((p) => filePicked.value.has(p)).length;
   return (
     <div class="table-wrap">
       <table class="tree">
@@ -532,12 +584,12 @@ function Files({ s }: { s: DiskSummary }) {
                 type="checkbox"
                 aria-label={t("dk.media.all")}
                 title={t("dk.media.all")}
-                disabled={media.length === 0}
-                checked={on > 0 && on === media.length}
+                disabled={usable.length === 0}
+                checked={on > 0 && on === usable.length}
                 ref={(el) => {
-                  if (el) el.indeterminate = on > 0 && on < media.length;
+                  if (el) el.indeterminate = on > 0 && on < usable.length;
                 }}
-                onChange={(e) => pickMedia(media, (e.target as HTMLInputElement).checked)}
+                onChange={(e) => pickFiles(usable, (e.target as HTMLInputElement).checked)}
               />
             </th>
             <th class="pad-h">{t("dk.col.name")}</th>
@@ -547,50 +599,117 @@ function Files({ s }: { s: DiskSummary }) {
           </tr>
         </thead>
         <tbody>
-          {s.top_files.map((n) => (
-            <tr class={selected.value?.node?.id === n.id ? "selected" : ""} onClick={() => (selected.value = { node: n })}>
-              <td class="w-check">
-                {compressible(n) && (
-                  <input
-                    type="checkbox"
-                    aria-label={t("dk.media.one", { n: n.name })}
-                    checked={mediaPicked.value.has(n.path)}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => pickMedia([n.path], (e.target as HTMLInputElement).checked)}
-                  />
-                )}
-              </td>
-              <td class="name">
-                <div class="title">{n.name}</div>
-                <div class="sub">{n.path.slice(0, n.path.length - n.name.length - 1)}</div>
-              </td>
-              <td>
-                <Verdict v={n.verdict} />
-              </td>
-              <td class="num">{fmtBytes(n.size)}</td>
-              <td class="num">{fmtDate(n.mtime)}</td>
-            </tr>
-          ))}
+          {s.top_files.map((n) => {
+            const gone = cleaned.value.has(n.path);
+            return (
+              <tr class={`${selected.value?.node?.id === n.id ? "selected" : ""} ${gone ? "gone" : ""}`} onClick={() => (selected.value = { node: n })}>
+                <td class="w-check">
+                  {deletable(n) && (
+                    <input
+                      type="checkbox"
+                      aria-label={t("dk.media.one", { n: n.name })}
+                      checked={filePicked.value.has(n.path)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => pickFiles([n.path], (e.target as HTMLInputElement).checked)}
+                    />
+                  )}
+                </td>
+                <td class="name">
+                  <div class="title">
+                    {n.name}
+                    {gone && <span class="chip">{t("dk.del.gone")}</span>}
+                  </div>
+                  <div class="sub">{n.path.slice(0, n.path.length - n.name.length - 1)}</div>
+                </td>
+                <td>
+                  <Verdict v={n.verdict} />
+                </td>
+                <td class="num">{fmtBytes(n.size)}</td>
+                <td class="num">{fmtDate(n.mtime)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
 }
 
-/** Under the largest-files list: what is ticked for compressing. */
-function MediaBar({ s }: { s: DiskSummary }) {
-  const chosen = s.top_files.filter((n) => mediaPicked.value.has(n.path));
-  const any = s.top_files.some(compressible);
+/** Under the largest-files list: what is ticked, and what can be done with it. */
+function FilesBar({ s }: { s: DiskSummary }) {
+  const chosen = chosenFiles(s);
+  const media = chosen.filter(compressible).length;
   return (
     <div class="clean-bar">
       <span class={chosen.length ? "" : "muted"}>
-        {chosen.length
-          ? t("dk.media.picked", { n: fmtNum(chosen.length), v: fmtBytes(chosen.reduce((a, n) => a + n.size, 0)) })
-          : t(any ? "dk.media.none" : "dk.media.absent")}
+        {chosen.length ? t("dk.media.picked", { n: fmtNum(chosen.length), v: fmtBytes(chosen.reduce((a, n) => a + n.size, 0)) }) : t("dk.media.none")}
       </span>
-      <button type="button" class="btn primary" disabled={chosen.length === 0} title={t("dk.media.d")} onClick={() => compressPicked(s)}>
-        <Icon name="leaf" size={13} /> {t("dk.media.go")}
-      </button>
+      <span class="bar-actions">
+        <button type="button" class="btn" disabled={media === 0} title={t("dk.media.d")} onClick={() => compressPicked(s)}>
+          <Icon name="leaf" size={13} /> {t("dk.media.go", { n: fmtNum(media) })}
+        </button>
+        <button type="button" class="btn danger" disabled={chosen.length === 0} title={t("dk.del.d")} onClick={() => askDelete(s)}>
+          <Icon name="trash" size={13} /> {t("dk.del.go", { n: fmtNum(chosen.length) })}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** Deleting ticked files: nothing happens until the code shown here has been entered. */
+function DeleteDialog() {
+  const d = deleting.value;
+  if (!d) return null;
+  const total = d.items.reduce((a, n) => a + n.size, 0);
+  const ok = codeMatches();
+  const wrong = typed.value.trim().length >= d.code.length && !ok;
+  return (
+    <div class="overlay" onClick={cancelDelete}>
+      <div class="dialog wide" role="alertdialog" aria-modal="true" aria-busy={d.busy} onClick={(e) => e.stopPropagation()}>
+        <h2>{t("dk.del.title", { n: fmtNum(d.items.length), v: fmtBytes(total) })}</h2>
+        <ul class="plain confirm-list del-list">
+          {d.items.map((n) => (
+            <li class="usage-head">
+              <span class="mono wrap-any">{n.path}</span>
+              <b class="nowrap">{fmtBytes(n.size)}</b>
+            </li>
+          ))}
+        </ul>
+        <div class="callout risk-3">
+          <p>{t("dk.del.warn")}</p>
+        </div>
+        <p>{t("dk.del.code")}</p>
+        <div class="cmd">
+          <code class="mono del-code selectable">{d.code}</code>
+          <button type="button" class="icon-btn" title={t("dk.copy")} aria-label={t("dk.copy")} onClick={() => copy(d.code, "dk.del.copied")}>
+            <Icon name="copy" size={14} />
+          </button>
+        </div>
+        <input
+          type="text"
+          class={`del-input mono ${wrong ? "wrong" : ""}`}
+          placeholder={t("dk.del.input")}
+          aria-label={t("dk.del.input")}
+          aria-invalid={wrong}
+          autocomplete="off"
+          spellcheck={false}
+          maxLength={12}
+          value={typed.value}
+          disabled={d.busy}
+          autoFocus
+          onInput={(e) => (typed.value = (e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => e.key === "Enter" && runDelete()}
+        />
+        {wrong && <p class="bad small">{t("dk.del.wrong")}</p>}
+        <div class="dialog-actions">
+          <button type="button" class="btn" disabled={d.busy} onClick={cancelDelete}>
+            {t("confirm.cancel")}
+          </button>
+          <button type="button" class="btn danger" disabled={!ok || d.busy} onClick={runDelete}>
+            {d.busy ? <span class="spinner" aria-hidden="true" /> : <Icon name="trash" size={13} />} {t("dk.del.submit", { n: fmtNum(d.items.length) })}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1041,7 +1160,7 @@ export function Disk() {
             {tab.value === "tree" && <Tree s={s} />}
             {tab.value === "files" && <Files s={s} />}
             {tab.value === "files" ? (
-              <MediaBar s={s} />
+              <FilesBar s={s} />
             ) : (
               <div class="clean-bar">
                 <span class={picked.value.size ? "" : "muted"}>
@@ -1059,6 +1178,7 @@ export function Disk() {
         </div>
       )}
       <CleanDialog />
+      <DeleteDialog />
       <CleanProgress />
       <AppsDialog />
     </div>

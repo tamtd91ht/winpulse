@@ -878,6 +878,31 @@ pub struct DiskState {
     pub scan: Mutex<Option<Arc<Scan>>>,
     pub progress: Mutex<Option<Arc<Progress>>>,
     pub clean: Mutex<Option<Arc<CleanProgress>>>,
+    /// Files waiting to be deleted, and the code that has to come back before they are.
+    pub delete: Mutex<Option<(String, Vec<String>)>>,
+}
+
+// ------------------------------------------------------------------ deleting chosen files
+
+impl Scan {
+    /// Only files the last scan listed among the largest, and never ones Windows or a program needs.
+    pub fn deletable(&self, path: &str) -> bool {
+        self.summary.top_files.iter().any(|n| n.path == path && n.file && n.verdict != V_KEEP)
+    }
+}
+
+/// Six characters with no look-alikes (no 0/O, 1/I), new every time.
+pub fn delete_code() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut v = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    (0..6)
+        .map(|_| {
+            let c = ALPHABET[(v % 32) as usize] as char;
+            v /= 32;
+            c
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------------ cleaning
@@ -1301,6 +1326,15 @@ mod tests {
         }
         assert!(proj.join("package.json").exists() && proj.join("main.js").exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_codes_are_typable_and_change() {
+        let a = delete_code();
+        assert_eq!(a.len(), 6);
+        assert!(a.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        assert!(!a.contains(['0', 'O', '1', 'I']));
+        assert!((0..8).any(|_| delete_code() != a));
     }
 
     #[test]

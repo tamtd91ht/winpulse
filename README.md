@@ -57,6 +57,7 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 - Không bao giờ đi theo junction hay symlink: chỉ gỡ liên kết, không đụng dữ liệu phía sau.
 - Tệp tạm chỉ xoá khi cũ hơn 24 giờ; tệp đang bị khoá được bỏ qua.
 - Luật cho thư mục project (`node_modules`, `target`) không áp dụng bên trong Windows, Program Files, ProgramData, AppData hay thư mục bắt đầu bằng dấu chấm.
+- Trong "Tệp lớn nhất" có thể tick nhiều tệp rồi xoá (vào Thùng rác). Mỗi lần xoá, phần lõi sinh một mã ngẫu nhiên và chỉ xoá khi nhận lại đúng mã đó; danh sách tệp được chốt lúc sinh mã và phải thuộc kết quả quét. Tệp của Windows và của chương trình không tick được.
 - Nhóm "chuyển được" và "thu nhỏ được" hiện chỉ có hướng dẫn và lệnh; ứng dụng chưa tự thực hiện.
 
 ### Trợ lý AI (dọn tệp rác trong thư mục của bạn)

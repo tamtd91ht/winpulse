@@ -2273,3 +2273,48 @@ table.tree .w-check input {
   position: relative;
   z-index: 4;
 }
+
+/* ---------- deleting ticked files ---------- */
+table.tree tr.gone .title,
+table.tree tr.gone .sub,
+table.tree tr.gone .num {
+  opacity: 0.5;
+}
+.del-list {
+  max-height: 200px;
+  gap: 6px;
+}
+.del-list li {
+  gap: 12px;
+  align-items: flex-start;
+}
+.del-code {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  padding: 4px 0;
+}
+.del-input {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.del-input::placeholder {
+  letter-spacing: normal;
+  text-transform: none;
+  font-size: 13px;
+}
+.del-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.del-input.wrong {
+  border-color: var(--critical);
+}
