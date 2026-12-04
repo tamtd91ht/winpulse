@@ -1483,3 +1483,89 @@ tr.rest {
     transition: none !important;
   }
 }
+
+/* ---------- clean progress ---------- */
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent-track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+h2 .spinner {
+  margin-right: 8px;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.dialog.job {
+  width: 640px;
+  max-height: calc(100vh - 48px);
+}
+.job-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.job-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.job-now {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.job-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-now .job-path {
+  white-space: normal;
+  height: 32px;
+  line-height: 16px;
+}
+.job-list {
+  flex: 1;
+  min-height: 80px;
+  max-height: 300px;
+  overflow: auto;
+  gap: 2px;
+}
+.job-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.job-row.now {
+  background: var(--accent-track);
+}
+.job-row:not(.now):not(.done) {
+  opacity: 0.6;
+}
+.job-state {
+  flex: none;
+  width: 16px;
+  padding-top: 2px;
+}
+.job-main {
+  flex: 1;
+  min-width: 0;
+}
+.job-note {
+  color: var(--text-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}

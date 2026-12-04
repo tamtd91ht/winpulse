@@ -1,7 +1,7 @@
 import { computed, signal } from "@preact/signals";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "preact/hooks";
-import { api, type DiskFinding, type DiskNode, type DiskRule, type DiskSummary, type Drive } from "./api";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { api, type CleanResult, type CleanTick, type DiskFinding, type DiskNode, type DiskRule, type DiskSummary, type Drive } from "./api";
 import { fmtBytes, fmtDate, fmtNum, t } from "./i18n";
 import { elevated, lang, showToast } from "./store";
 import { Icon, RiskBadge, Section, StatusGlyph } from "./ui";
@@ -24,7 +24,20 @@ const picked = signal<Set<string>>(new Set());
 /// path -> bytes freed in this session.
 const cleaned = signal<Map<string, number>>(new Map());
 const confirming = signal(false);
-const busy = signal(false);
+
+interface CleanJob {
+  items: { path: string; rule: DiskRule; size: number }[];
+  results: (CleanResult | undefined)[];
+  tick: CleanTick;
+  started: number;
+  /// Set when the run is over; the screen then stays until closed.
+  ended: number;
+  stopping: boolean;
+  cancelled: boolean;
+}
+/// The clean in progress, or the one that just finished and is still on screen.
+const job = signal<CleanJob | null>(null);
+const busy = computed(() => !!job.value && !job.value.ended);
 
 const rules = computed(() => new Map((summary.value?.rules ?? []).map((r) => [r.id, r])));
 /// Every path the app is able to clean itself, with what it would free.
@@ -80,6 +93,17 @@ async function wire() {
     else showToast(t(e.payload.cancelled ? "dk.cancelled" : "dk.failed"), e.payload.cancelled ? "ok" : "error");
     loadDrives();
   });
+  await listen<CleanTick>("clean-progress", (e) => {
+    if (job.value && !job.value.ended) job.value = { ...job.value, tick: e.payload };
+  });
+  await listen<{ index: number; result: CleanResult }>("clean-item", (e) => {
+    const j = job.value;
+    if (!j) return;
+    const results = j.results.slice();
+    results[e.payload.index] = e.payload.result;
+    job.value = { ...j, results };
+  });
+  await listen<boolean>("clean-done", (e) => finishClean(e.payload));
   await loadDrives();
   const existing = await api.diskSummary();
   if (existing) await adopt(existing);
@@ -176,34 +200,49 @@ const pickedSize = computed(() => {
 });
 
 async function runClean() {
-  const paths = [...picked.value];
+  const items = [...picked.value].flatMap((path) => {
+    const c = cleanable.value.get(path);
+    return c ? [{ path, rule: c.rule, size: c.size }] : [];
+  });
   confirming.value = false;
-  busy.value = true;
+  if (items.length === 0) return;
+  job.value = {
+    items,
+    results: [],
+    tick: { index: 0, path: items[0].path, freed: 0, removed: 0, skipped: 0, kept: 0 },
+    started: Date.now(),
+    ended: 0,
+    stopping: false,
+    cancelled: false,
+  };
   try {
-    const res = await api.diskClean(paths);
-    const done = new Map(cleaned.value);
-    let freed = 0;
-    let skipped = 0;
-    let kept = 0;
-    for (const r of res) {
-      freed += r.freed;
-      skipped += r.skipped;
-      kept += r.kept;
-      if (!r.error) done.set(r.path, r.freed);
-    }
-    cleaned.value = done;
-    picked.value = new Set();
-    const failed = res.find((r) => r.error && r.removed === 0);
-    let msg = t("dk.done", { v: fmtBytes(freed) });
-    if (skipped) msg += t("dk.done.skipped", { n: fmtNum(skipped) });
-    if (kept) msg += t("dk.done.kept", { n: fmtNum(kept) });
-    showToast(msg, freed === 0 && failed ? "error" : "ok");
-    loadDrives();
+    await api.diskClean(items.map((i) => i.path));
   } catch (e) {
-    showToast(String(e), "error");
-  } finally {
-    busy.value = false;
+    job.value = null;
+    showToast(String(e) === "busy" ? t("dk.job.busy") : String(e), "error");
   }
+}
+
+function finishClean(cancelled: boolean) {
+  const j = job.value;
+  if (!j || j.ended) return;
+  const done = new Map(cleaned.value);
+  const left = new Set(picked.value);
+  j.results.forEach((r, i) => {
+    if (!r) return;
+    if (!r.error) done.set(r.path, r.freed);
+    if (r.error !== "cancelled") left.delete(j.items[i].path);
+  });
+  cleaned.value = done;
+  picked.value = left;
+  job.value = { ...j, ended: Date.now(), cancelled };
+  loadDrives();
+}
+
+function stopClean() {
+  if (!job.value || job.value.ended) return;
+  job.value = { ...job.value, stopping: true };
+  api.diskCleanCancel();
 }
 
 async function copy(cmd: string) {
@@ -731,6 +770,144 @@ function CleanDialog() {
   );
 }
 
+function fmtElapsed(ms: number) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+}
+
+/** Live view of a clean: what is being deleted now, and how every item ended. */
+function CleanProgress() {
+  const j = job.value;
+  const running = !!j && !j.ended;
+  const [, setNow] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  const current = j && running ? j.results.length : -1;
+  useEffect(() => {
+    list.current?.querySelector(".job-row.now")?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+  if (!j) return null;
+
+  // The live counters describe the current item only until its result arrives.
+  const live = running && j.tick.index === current ? j.tick : null;
+  const sum = { freed: live?.freed ?? 0, removed: live?.removed ?? 0, skipped: live?.skipped ?? 0, kept: live?.kept ?? 0 };
+  let weight = 0;
+  let total = 0;
+  j.items.forEach((it, i) => {
+    const r = j.results[i];
+    total += it.size;
+    if (r) {
+      sum.freed += r.freed;
+      sum.removed += r.removed;
+      sum.skipped += r.skipped;
+      sum.kept += r.kept;
+      weight += it.size;
+    } else if (i === current && live) weight += Math.min(live.freed, it.size);
+  });
+  const pct = j.ended ? 100 : Math.min(99, total > 0 ? (weight / total) * 100 : (j.results.length / j.items.length) * 100);
+  const cur = current >= 0 ? j.items[current] : undefined;
+  const heading = running
+    ? j.stopping
+      ? t("dk.job.stopping")
+      : t("dk.job.running", { i: Math.min(current + 1, j.items.length), n: j.items.length })
+    : t(j.cancelled ? "dk.job.stopped" : "dk.job.finished");
+
+  return (
+    <div class="overlay">
+      <div class="dialog wide job" role="dialog" aria-modal="true" aria-busy={running}>
+        <h2>
+          {running && <span class="spinner" aria-hidden="true" />}
+          {heading}
+        </h2>
+        <div class={`meter ${j.cancelled ? "warn" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+          <div class="fill" style={{ width: `${pct}%` }} />
+        </div>
+        <div class="job-stats">
+          <div>
+            <span class="muted small">{t("dk.job.freed")}</span>
+            <b>{fmtBytes(sum.freed)}</b>
+          </div>
+          <div>
+            <span class="muted small">{t("dk.job.removed")}</span>
+            <b>{fmtNum(sum.removed)}</b>
+          </div>
+          <div>
+            <span class="muted small">{t("dk.job.skipped")}</span>
+            <b>{fmtNum(sum.skipped)}</b>
+          </div>
+          <div>
+            <span class="muted small">{t("dk.job.kept")}</span>
+            <b>{fmtNum(sum.kept)}</b>
+          </div>
+          <div>
+            <span class="muted small">{t("dk.job.time")}</span>
+            <b>{fmtElapsed((j.ended || Date.now()) - j.started)}</b>
+          </div>
+        </div>
+        {running && (
+          <div class="job-now" role="status">
+            <span class="muted small">{t("dk.job.now")}</span>
+            <div class="mono job-path">{cur?.rule.method === "recycle" ? t("dk.job.recycle") : live?.path || cur?.path}</div>
+          </div>
+        )}
+        <ul class="plain job-list" ref={list}>
+          {j.items.map((it, i) => {
+            const r = j.results[i];
+            const now = i === current;
+            const partial = !!r && r.error === "cancelled" && r.removed > 0;
+            const ok = !!r && !r.error;
+            const n = r ?? (now ? live : null);
+            const notes: string[] = [];
+            if (r?.error) notes.push(t(partial ? "dk.job.err.partial" : "dk.job.err." + r.error));
+            if (n?.skipped) notes.push(t("dk.job.nSkipped", { n: fmtNum(n.skipped) }));
+            if (n?.kept) notes.push(t("dk.job.nKept", { n: fmtNum(n.kept) }));
+            return (
+              <li class={`job-row ${now ? "now" : ""} ${r ? "done" : ""}`}>
+                <span class="job-state">{now ? <span class="spinner" aria-hidden="true" /> : <StatusGlyph level={!r ? 1 : ok && !r.skipped ? 0 : ok || partial ? 2 : r.error === "cancelled" ? 1 : 4} />}</span>
+                <div class="job-main">
+                  <div class="usage-head">
+                    <b>{title(it.rule)}</b>
+                    <span class="nowrap">
+                      {n ? (
+                        <>
+                          <b>{fmtBytes(n.freed)}</b>
+                          <span class="muted small"> · {t("dk.job.nFiles", { n: fmtNum(n.removed) })}</span>
+                        </>
+                      ) : (
+                        <span class="muted small">
+                          {t("dk.job.waiting")} · ~{fmtBytes(it.size)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div class="muted mono job-path">{it.path}</div>
+                  {notes.length > 0 && <div class="small job-note">{notes.join(" · ")}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {running && <p class="muted small">{t("dk.job.stopNote")}</p>}
+        <div class="dialog-actions">
+          {running ? (
+            <button type="button" class="btn danger" disabled={j.stopping} onClick={stopClean}>
+              <Icon name="close" size={13} /> {t(j.stopping ? "dk.job.stopping" : "dk.job.stop")}
+            </button>
+          ) : (
+            <button type="button" class="btn primary" onClick={() => (job.value = null)} autoFocus>
+              {t("dk.job.close")}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ page
 
 export function Disk() {
@@ -808,6 +985,7 @@ export function Disk() {
         </div>
       )}
       <CleanDialog />
+      <CleanProgress />
     </div>
   );
 }

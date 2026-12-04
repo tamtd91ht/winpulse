@@ -213,6 +213,16 @@ export interface CleanResult {
   error: string;
 }
 
+/** Live counters of the item being cleaned right now. */
+export interface CleanTick {
+  index: number;
+  path: string;
+  freed: number;
+  removed: number;
+  skipped: number;
+  kept: number;
+}
+
 export type ActionName = "kill" | "suspend" | "resume" | "efficiency" | "restore" | "trim";
 
 export const api = {
@@ -230,7 +240,8 @@ export const api = {
   diskCancel: () => invoke<void>("disk_cancel"),
   diskSummary: () => invoke<DiskSummary | null>("disk_summary"),
   diskChildren: (id: number) => invoke<DiskNode[]>("disk_children", { id }),
-  diskClean: (paths: string[]) => invoke<CleanResult[]>("disk_clean", { paths }),
+  diskClean: (paths: string[]) => invoke<void>("disk_clean", { paths }),
+  diskCleanCancel: () => invoke<void>("disk_clean_cancel"),
   diskReveal: (path: string) => invoke<boolean>("disk_reveal", { path }),
 };
 

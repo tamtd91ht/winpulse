@@ -833,6 +833,7 @@ impl Scan {
 pub struct DiskState {
     pub scan: Mutex<Option<Arc<Scan>>>,
     pub progress: Mutex<Option<Arc<Progress>>>,
+    pub clean: Mutex<Option<Arc<CleanProgress>>>,
 }
 
 // ------------------------------------------------------------------ cleaning
@@ -852,21 +853,61 @@ pub struct CleanResult {
     pub error: &'static str,
 }
 
-struct Wipe {
+/// Live state of a running clean, shared with whoever shows it. The counters
+/// belong to the item being cleaned and start from zero for each one.
+#[derive(Default)]
+pub struct CleanProgress {
+    pub cancel: AtomicBool,
+    /// Index of the item being cleaned.
+    pub index: AtomicU64,
+    pub freed: AtomicU64,
+    pub removed: AtomicU64,
+    pub skipped: AtomicU64,
+    pub kept: AtomicU64,
+    /// What is being deleted right now.
+    pub path: Mutex<String>,
+}
+
+impl CleanProgress {
+    pub fn begin(&self, index: usize, path: &str) {
+        for c in [&self.freed, &self.removed, &self.skipped, &self.kept] {
+            c.store(0, Relaxed);
+        }
+        *self.path.lock().unwrap() = path.to_string();
+        self.index.store(index as u64, Relaxed);
+    }
+
+    fn show(&self, p: &Path) {
+        let s = p.to_string_lossy();
+        let mut cur = self.path.lock().unwrap();
+        cur.clear();
+        cur.push_str(s.strip_prefix(r"\\?\").unwrap_or(&s));
+    }
+}
+
+struct Wipe<'a> {
     min_age: Option<Duration>,
     now: SystemTime,
     freed: u64,
     removed: u64,
     skipped: u64,
     kept: u64,
+    live: &'a CleanProgress,
 }
 
-impl Wipe {
+impl Wipe<'_> {
+    fn skip(&mut self) {
+        self.skipped += 1;
+        self.live.skipped.store(self.skipped, Relaxed);
+    }
+
     fn file(&mut self, p: &Path, md: &std::fs::Metadata) -> bool {
+        self.live.show(p);
         if let Some(age) = self.min_age {
             let recent = md.modified().ok().and_then(|m| self.now.duration_since(m).ok()).map(|d| d < age).unwrap_or(true);
             if recent {
                 self.kept += 1;
+                self.live.kept.store(self.kept, Relaxed);
                 return false;
             }
         }
@@ -878,9 +919,11 @@ impl Wipe {
         if std::fs::remove_file(p).is_ok() {
             self.freed += md.len();
             self.removed += 1;
+            self.live.freed.store(self.freed, Relaxed);
+            self.live.removed.store(self.removed, Relaxed);
             true
         } else {
-            self.skipped += 1;
+            self.skip();
             false
         }
     }
@@ -888,14 +931,18 @@ impl Wipe {
     /// Empties `dir`. Returns true when nothing is left inside.
     fn dir(&mut self, dir: &Path) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
-            self.skipped += 1;
+            self.skip();
             return false;
         };
         let mut empty = true;
         for e in rd.flatten() {
+            // Stopped by the user: whatever is left stays where it is.
+            if self.live.cancel.load(Relaxed) {
+                return false;
+            }
             let p = e.path();
             let Ok(md) = e.metadata() else {
-                self.skipped += 1;
+                self.skip();
                 empty = false;
                 continue;
             };
@@ -928,8 +975,12 @@ fn split(path: &str) -> Option<(String, Vec<String>)> {
 
 /// Deletes one path, but only if the knowledge base itself says it is cleanable.
 /// The caller's word is never trusted.
-pub fn clean_one(path: &str, ctxs: &mut HashMap<String, Ctx>) -> CleanResult {
+pub fn clean_one(path: &str, ctxs: &mut HashMap<String, Ctx>, live: &CleanProgress) -> CleanResult {
     let mut res = CleanResult { path: path.to_string(), ..Default::default() };
+    if live.cancel.load(Relaxed) {
+        res.error = "cancelled";
+        return res;
+    }
     let Some((root, comps)) = split(path) else {
         res.error = "not_allowed";
         return res;
@@ -984,6 +1035,7 @@ pub fn clean_one(path: &str, ctxs: &mut HashMap<String, Ctx>) -> CleanResult {
                 removed: 0,
                 skipped: 0,
                 kept: 0,
+                live,
             };
             if is_file {
                 w.file(&long, &md);
@@ -994,7 +1046,9 @@ pub fn clean_one(path: &str, ctxs: &mut HashMap<String, Ctx>) -> CleanResult {
             res.removed = w.removed;
             res.skipped = w.skipped;
             res.kept = w.kept;
-            if w.removed == 0 && w.skipped > 0 {
+            if live.cancel.load(Relaxed) {
+                res.error = "cancelled";
+            } else if w.removed == 0 && w.skipped > 0 {
                 res.error = "access_denied";
             }
         }
@@ -1132,7 +1186,7 @@ mod tests {
         assert_eq!(raw.kids[0].name, "a");
 
         // Wiping removes the link itself and leaves its target alone.
-        let mut w = Wipe { min_age: None, now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0 };
+        let mut w = Wipe { min_age: None, now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0, live: &CleanProgress::default() };
         assert!(w.dir(&d));
         assert_eq!(w.freed, 3 << 20);
         assert!(!link.exists());
@@ -1140,7 +1194,7 @@ mod tests {
 
         // Recent files survive an age-limited wipe.
         std::fs::write(d.join("fresh.tmp"), b"x").unwrap();
-        let mut w = Wipe { min_age: Some(Duration::from_secs(3600)), now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0 };
+        let mut w = Wipe { min_age: Some(Duration::from_secs(3600)), now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0, live: &CleanProgress::default() };
         assert!(!w.dir(&d));
         assert_eq!((w.kept, w.removed), (1, 0));
 
@@ -1152,13 +1206,13 @@ mod tests {
     fn clean_refuses_anything_the_knowledge_base_does_not_allow() {
         let mut ctxs = HashMap::new();
         for p in [r"C:\Windows", r"C:\Windows\System32", r"C:\Users", r"C:\Program Files", r"C:\Windows\Temp\..\System32", r"C:\", "relative"] {
-            let r = clean_one(p, &mut ctxs);
+            let r = clean_one(p, &mut ctxs, &CleanProgress::default());
             assert_eq!(r.error, "not_allowed", "{}", p);
             assert_eq!(r.removed, 0);
         }
         let d = temp("refuse");
         std::fs::write(d.join("keep.txt"), b"x").unwrap();
-        let r = clean_one(&d.to_string_lossy(), &mut ctxs);
+        let r = clean_one(&d.to_string_lossy(), &mut ctxs, &CleanProgress::default());
         assert_eq!(r.error, "not_allowed");
         assert!(d.join("keep.txt").exists());
         let _ = std::fs::remove_dir_all(&d);
@@ -1176,9 +1230,9 @@ mod tests {
         std::fs::write(proj.join("main.js"), "1").unwrap();
 
         let mut ctxs = HashMap::new();
-        let source = clean_one(&proj.to_string_lossy(), &mut ctxs);
+        let source = clean_one(&proj.to_string_lossy(), &mut ctxs, &CleanProgress::default());
         assert_eq!(source.error, "not_allowed", "a project's own folder is never cleanable");
-        let r = clean_one(&nm.to_string_lossy(), &mut ctxs);
+        let r = clean_one(&nm.to_string_lossy(), &mut ctxs, &CleanProgress::default());
         // Skip silently if the checkout itself lives under a protected folder.
         if r.error != "not_allowed" {
             assert_eq!((r.error, r.rule, r.removed, r.freed), ("", "nodemodules", 1, 4096));
@@ -1276,5 +1330,54 @@ mod tests {
         for f in &m.findings {
             println!("  {:14} {:8.2} GB  x{}", f.rule, f.size as f64 / 1e9, f.count);
         }
+    }
+}
+
+#[cfg(test)]
+mod clean_progress_tests {
+    use super::*;
+
+    fn wipe(live: &CleanProgress) -> Wipe<'_> {
+        Wipe { min_age: None, now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0, live }
+    }
+
+    fn fill(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("winpulse-test-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.bin"), [0u8; 100]).unwrap();
+        std::fs::write(dir.join("sub").join("b.bin"), [0u8; 50]).unwrap();
+        dir
+    }
+
+    #[test]
+    fn wipe_reports_live_counters() {
+        let dir = fill("live");
+        let live = CleanProgress::default();
+        live.begin(3, "x");
+        let mut w = wipe(&live);
+        assert!(w.dir(&dir));
+        assert_eq!((w.removed, w.freed), (2, 150));
+        assert_eq!(live.index.load(Relaxed), 3);
+        assert_eq!(live.removed.load(Relaxed), 2);
+        assert_eq!(live.freed.load(Relaxed), 150);
+        assert!(live.path.lock().unwrap().ends_with(".bin"));
+        live.begin(4, "y");
+        assert_eq!(live.freed.load(Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelled_wipe_deletes_nothing() {
+        let dir = fill("cancel");
+        let live = CleanProgress::default();
+        live.cancel.store(true, Relaxed);
+        let mut w = wipe(&live);
+        assert!(!w.dir(&dir));
+        assert_eq!(w.removed, 0);
+        assert!(dir.join("a.bin").exists() && dir.join("sub").join("b.bin").exists());
+        let r = clean_one(r"C:\Windows\Temp", &mut HashMap::new(), &live);
+        assert_eq!(r.error, "cancelled");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

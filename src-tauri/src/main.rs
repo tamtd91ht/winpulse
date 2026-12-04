@@ -486,31 +486,113 @@ fn disk_children(id: u32, state: State<'_, DiskState>) -> Vec<disk::NodeRow> {
     state.scan.lock().unwrap().as_ref().map(|s| s.children(id)).unwrap_or_default()
 }
 
+#[derive(Serialize, Clone)]
+struct CleanTick {
+    index: u64,
+    path: String,
+    freed: u64,
+    removed: u64,
+    skipped: u64,
+    kept: u64,
+}
+
+#[derive(Serialize, Clone)]
+struct CleanItem {
+    index: usize,
+    result: disk::CleanResult,
+}
+
+/// Starts cleaning in the background. The window follows along through
+/// `clean-progress` (live counters of the current item), `clean-item` (one
+/// finished item) and `clean-done`.
 #[tauri::command]
-async fn disk_clean(
+fn disk_clean(
     paths: Vec<String>,
     app: AppHandle,
     state: State<'_, SharedState>,
-) -> Result<Vec<disk::CleanResult>, String> {
-    let vi = state.settings.lock().unwrap().language == "vi";
-    let mut ctxs = HashMap::new();
-    let results: Vec<disk::CleanResult> = paths.iter().map(|p| disk::clean_one(p, &mut ctxs)).collect();
-    let logs: Vec<LogEntry> = results
-        .iter()
-        .map(|r| LogEntry {
-            t: now_ms(),
-            rule: r.path.clone(),
-            name: (if vi { r.title_vi } else { r.title_en }).to_string(),
-            pid: 0,
-            action: "clean".into(),
-            ok: r.error.is_empty(),
-            detail: if r.error.is_empty() { format!("freed:{}", r.freed) } else { r.error.to_string() },
-            auto: false,
-        })
-        .collect();
-    state.add_log(&logs);
-    let _ = app.emit("log-changed", ());
-    Ok(results)
+    disk: State<'_, DiskState>,
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let live = {
+        let mut cur = disk.clean.lock().unwrap();
+        if cur.is_some() {
+            return Err("busy".into());
+        }
+        let p = Arc::new(disk::CleanProgress::default());
+        *cur = Some(p.clone());
+        p
+    };
+    let (state, disk) = (state.inner().clone(), disk.inner().clone());
+    let spawned = std::thread::Builder::new().name("disk-clean".into()).spawn({
+        let disk = disk.clone();
+        move || {
+            let worker = {
+                let (live, app) = (live.clone(), app.clone());
+                std::thread::spawn(move || {
+                    let mut ctxs = HashMap::new();
+                    let mut results = Vec::with_capacity(paths.len());
+                    for (index, path) in paths.iter().enumerate() {
+                        live.begin(index, path);
+                        let result = disk::clean_one(path, &mut ctxs, &live);
+                        let _ = app.emit_to("main", "clean-item", CleanItem { index, result: result.clone() });
+                        results.push(result);
+                    }
+                    results
+                })
+            };
+            while !worker.is_finished() {
+                std::thread::sleep(Duration::from_millis(150));
+                let _ = app.emit_to(
+                    "main",
+                    "clean-progress",
+                    CleanTick {
+                        index: live.index.load(Relaxed),
+                        path: live.path.lock().unwrap().clone(),
+                        freed: live.freed.load(Relaxed),
+                        removed: live.removed.load(Relaxed),
+                        skipped: live.skipped.load(Relaxed),
+                        kept: live.kept.load(Relaxed),
+                    },
+                );
+            }
+            let results = worker.join().unwrap_or_default();
+            let vi = state.settings.lock().unwrap().language == "vi";
+            let logs: Vec<LogEntry> = results
+                .iter()
+                // Items never started because the user stopped are not worth a log line.
+                .filter(|r| r.error != "cancelled" || r.removed > 0)
+                .map(|r| LogEntry {
+                    t: now_ms(),
+                    rule: r.path.clone(),
+                    name: (if vi { r.title_vi } else { r.title_en }).to_string(),
+                    pid: 0,
+                    action: "clean".into(),
+                    ok: r.error.is_empty() || r.removed > 0,
+                    detail: if r.error.is_empty() || r.removed > 0 { format!("freed:{}", r.freed) } else { r.error.to_string() },
+                    auto: false,
+                })
+                .collect();
+            if !logs.is_empty() {
+                state.add_log(&logs);
+                let _ = app.emit("log-changed", ());
+            }
+            let cancelled = live.cancel.load(Relaxed);
+            *disk.clean.lock().unwrap() = None;
+            let _ = app.emit_to("main", "clean-done", cancelled);
+        }
+    });
+    if let Err(e) = spawned {
+        *disk.clean.lock().unwrap() = None;
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn disk_clean_cancel(state: State<'_, DiskState>) {
+    if let Some(p) = state.clean.lock().unwrap().as_ref() {
+        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]
@@ -640,14 +722,18 @@ fn main() {
             disk_summary,
             disk_children,
             disk_clean,
+            disk_clean_cancel,
             disk_reveal
         ])
         .on_window_event(|window, event| {
-            // Closing the window drops the scan result and stops a running scan.
+            // Closing the window drops the scan result and stops a running scan or clean.
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(d) = window.app_handle().try_state::<DiskState>() {
                     *d.scan.lock().unwrap() = None;
                     if let Some(p) = d.progress.lock().unwrap().as_ref() {
+                        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if let Some(p) = d.clean.lock().unwrap().as_ref() {
                         p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
