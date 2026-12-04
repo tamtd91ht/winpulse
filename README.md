@@ -81,5 +81,5 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 ### Gỡ cài đặt ứng dụng
 
 - Nút "Ứng dụng đã cài" trong tab Ổ đĩa đọc đúng danh sách mà Windows dùng cho "Installed apps" (các khoá `Uninstall` trong registry), chỉ khi bạn mở.
-- Chỉ liệt kê ứng dụng cài thêm. Thành phần hệ thống, bản cập nhật, Edge/WebView2, OneDrive, Copilot, các mục `Windows …` của Microsoft và bộ thư viện dùng chung (.NET, Visual C++) bị ẩn và phần lõi từ chối gỡ kể cả khi được yêu cầu. Ứng dụng từ Microsoft Store chưa nằm trong danh sách.
+- Chỉ liệt kê ứng dụng cài thêm. Thành phần hệ thống, bản cập nhật, Edge/WebView2, OneDrive, Copilot, các mục `Windows …` của Microsoft và bộ thư viện dùng chung (.NET, Visual C++) bị ẩn và phần lõi từ chối gỡ kể cả khi được yêu cầu. Ứng dụng Microsoft Store của bên thứ ba cũng có trong danh sách (gỡ qua chính Windows, cho tài khoản hiện tại); gói do Microsoft phát hành, gói hệ thống và gói thư viện bị ẩn.
 - WinPulse không tự xoá tệp nào của ứng dụng: nó mở **trình gỡ cài đặt của chính ứng dụng** (gói MSI thì qua `msiexec /x`), có cửa sổ để bạn làm theo, sau khi bạn tick xác nhận trong hộp cảnh báo. Lệnh gỡ luôn được đọc lại từ registry, giao diện chỉ gửi tên mục.

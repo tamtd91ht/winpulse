@@ -98,6 +98,7 @@ export interface InstalledApp {
   location: string;
   machine: boolean;
   shared: boolean;
+  store: boolean;
 }
 
 export interface MediaJob {

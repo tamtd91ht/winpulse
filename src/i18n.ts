@@ -503,8 +503,8 @@ const D: Record<string, [string, string]> = {
   "ap.search": ["Tìm theo tên hoặc nhà phát hành", "Search by name or publisher"],
   "ap.refresh": ["Làm mới", "Refresh"],
   "ap.scope": [
-    "Chỉ gồm ứng dụng cài thêm. Thành phần của Windows, bản cập nhật, Edge/WebView2, OneDrive và các bộ thư viện dùng chung của Microsoft (.NET, Visual C++) không hiện ở đây và không gỡ được từ đây.",
-    "Only programs you added. Windows components, updates, Edge/WebView2, OneDrive and Microsoft's shared runtimes (.NET, Visual C++) are not listed and cannot be removed from here.",
+    "Chỉ gồm ứng dụng cài thêm, kể cả từ Microsoft Store. Thành phần và ứng dụng có sẵn của Windows, bản cập nhật, Edge/WebView2, OneDrive và các bộ thư viện dùng chung của Microsoft (.NET, Visual C++) không hiện ở đây và không gỡ được từ đây.",
+    "Only programs you added, Microsoft Store apps included. Windows components and built-in apps, updates, Edge/WebView2, OneDrive and Microsoft's shared runtimes (.NET, Visual C++) are not listed and cannot be removed from here.",
   ],
   "ap.none": ["Không có ứng dụng nào khớp.", "No matching apps."],
   "ap.shared": ["driver / thư viện", "driver / runtime"],
@@ -520,6 +520,10 @@ const D: Record<string, [string, string]> = {
     "This looks like a driver or shared runtime: removing it may stop a device or other programs from working.",
   ],
   "ap.how": ["WinPulse sẽ mở trình gỡ cài đặt của chính ứng dụng; bạn làm theo các bước của nó.", "WinPulse opens the program's own uninstaller; follow its steps."],
+  "ap.how.store": [
+    "Đây là ứng dụng Microsoft Store: Windows sẽ gỡ ngay cho tài khoản của bạn, không có cửa sổ trình gỡ nào hiện ra.",
+    "This is a Microsoft Store app: Windows removes it for your account right away, with no uninstaller window.",
+  ],
   "ap.how.admin": ["Windows có thể hỏi quyền quản trị.", "Windows may ask for administrator rights."],
   "ap.ack": ["Tôi hiểu và muốn gỡ ứng dụng này", "I understand and want to uninstall this program"],
   "ap.go": ["Gỡ cài đặt", "Uninstall"],

@@ -36,6 +36,8 @@ pub struct App {
     machine: bool,
     /// Drivers and runtimes other programs may rely on: the warning says so.
     shared: bool,
+    /// A Microsoft Store (packaged) app: Windows removes it, there is no uninstaller window.
+    store: bool,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -200,6 +202,7 @@ fn read(key: &Key, id: String, machine: bool) -> Option<(App, String)> {
         location,
         machine,
         name,
+        store: false,
     };
     Some((app, command))
 }
@@ -220,6 +223,15 @@ pub fn apps_list() -> Vec<App> {
             if app.size == 0 && !app.location.is_empty() {
                 app.size = folder_size(Path::new(&app.location));
             }
+            out.push(app);
+        }
+    }
+    for app in store_list() {
+        let name = app.name.to_lowercase();
+        // A tiny package named like a listed desktop program only carries that program's identity
+        // (its right-click menu, for instance): the program's own entry is the one to use.
+        let companion = app.size < 5_000_000 && out.iter().any(|a| a.name.to_lowercase().starts_with(&name));
+        if !companion && !out.iter().any(|a| a.name.to_lowercase() == name) {
             out.push(app);
         }
     }
@@ -277,6 +289,9 @@ pub fn apps_uninstall(id: String, app: AppHandle, shared: State<'_, SharedState>
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
 
+    if let Some(full) = id.strip_prefix("store|") {
+        return store_uninstall(full, app, shared.inner().clone());
+    }
     // Everything is read again from the registry: the interface only names the entry.
     let (key, sub, machine) = open_id(&id).ok_or("gone")?;
     let (entry, command) = read(&key, id.clone(), machine).ok_or("protected")?;
@@ -326,6 +341,105 @@ pub fn apps_uninstall(id: String, app: AppHandle, shared: State<'_, SharedState>
     Ok(())
 }
 
+// ------------------------------------------------------------------ Microsoft Store apps
+//
+// Packaged apps are not in the Uninstall keys. Windows removes them itself (there is no vendor
+// uninstaller), for the current user only, and without administrator rights.
+
+/// Packages that are part of Windows or only exist to support something else.
+fn is_windows_package(name: &str, publisher_id: &str, system: bool, framework: bool, resource: bool, path: &str) -> bool {
+    let (n, p, at) = (name.to_lowercase(), publisher_id.to_lowercase(), path.to_lowercase());
+    system
+        || framework
+        || resource
+        // Everything Microsoft publishes here either ships with Windows or cannot be told apart from what does.
+        || p.starts_with("cn=microsoft corporation")
+        || p.starts_with("cn=microsoft windows")
+        || n.starts_with("microsoft.")
+        || n.starts_with("microsoftwindows.")
+        || n.starts_with("microsoftcorporationii.")
+        || n.starts_with("clipchamp.")
+        // A package living outside WindowsApps only gives a desktop program its identity; that program has its own entry.
+        || !at.contains(r"\windowsapps\")
+}
+
+/// Days since 1970-01-01 to yyyymmdd.
+fn civil(days: i64) -> String {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    format!("{:04}{:02}{:02}", yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+fn store_manager() -> Option<windows::Management::Deployment::PackageManager> {
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    windows::Management::Deployment::PackageManager::new().ok()
+}
+
+fn store_entry(p: &windows::ApplicationModel::Package) -> Option<App> {
+    use windows::ApplicationModel::PackageSignatureKind;
+    let id = p.Id().ok()?;
+    let name = id.Name().ok()?.to_string();
+    let path = p.InstalledPath().map(|s| s.to_string()).unwrap_or_default();
+    let system = p.SignatureKind().map(|k| k == PackageSignatureKind::System).unwrap_or(true);
+    if is_windows_package(&name, &id.Publisher().ok()?.to_string(), system, p.IsFramework().unwrap_or(true), p.IsResourcePackage().unwrap_or(true), &path) {
+        return None;
+    }
+    let shown = p.DisplayName().map(|s| s.to_string()).unwrap_or_default();
+    // An unresolved resource reference is not a name.
+    let shown = if shown.trim().is_empty() || shown.starts_with("ms-resource:") { name.rsplit('.').next().unwrap_or(&name).to_string() } else { shown };
+    let v = id.Version().ok()?;
+    // 100 ns ticks since 1601.
+    let date = p.InstalledDate().map(|d| civil(d.UniversalTime / 864_000_000_000 - 134_774)).unwrap_or_default();
+    Some(App {
+        id: format!("store|{}", id.FullName().ok()?),
+        shared: is_shared(&shown),
+        name: shown,
+        version: format!("{}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision),
+        publisher: p.PublisherDisplayName().map(|s| s.to_string()).unwrap_or_default(),
+        date,
+        size: folder_size(Path::new(&path)),
+        location: path,
+        machine: false,
+        store: true,
+    })
+}
+
+fn store_list() -> Vec<App> {
+    let Some(pm) = store_manager() else { return Vec::new() };
+    // An empty user id means the current user: no administrator rights needed.
+    let Ok(all) = pm.FindPackagesByUserSecurityId(&windows::core::HSTRING::new()) else { return Vec::new() };
+    all.into_iter().filter_map(|p| store_entry(&p)).collect()
+}
+
+fn store_uninstall(full: &str, app: AppHandle, shared: SharedState) -> Result<(), String> {
+    use windows::core::HSTRING;
+    let pm = store_manager().ok_or("launch")?;
+    let package = pm.FindPackageByUserSecurityIdPackageFullName(&HSTRING::new(), &HSTRING::from(full)).map_err(|_| "gone")?;
+    // Checked again here: the interface only names the package.
+    let entry = store_entry(&package).ok_or("protected")?;
+    let id = entry.id.clone();
+    std::thread::spawn(move || {
+        let gone = store_manager()
+            .and_then(|pm| pm.RemovePackageAsync(&HSTRING::from(id.trim_start_matches("store|"))).ok())
+            .and_then(|op| op.join().ok())
+            .map(|r| r.ExtendedErrorCode().map(|c| c.is_ok()).unwrap_or(false))
+            .unwrap_or(false);
+        if gone {
+            shared.add_log(&[LogEntry { t: now_ms(), rule: entry.location.clone(), name: entry.name.clone(), pid: 0, action: "uninstall".into(), ok: true, detail: format!("freed:{}", entry.size), auto: false }]);
+            let _ = app.emit("log-changed", ());
+        }
+        let _ = app.emit("apps-changed", serde_json::json!({ "id": id, "gone": gone }));
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,6 +467,30 @@ mod tests {
         assert!(!is_windows_part("7-Zip 24.08 (x64)", "Igor Pavlov", false, "", ""));
         assert!(is_shared("Intel(R) Graphics Driver"));
         assert!(!is_shared("Google Chrome"));
+    }
+
+    /// Machine-dependent: run by hand with `cargo test store_apps_on_this_pc -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn store_apps_on_this_pc() {
+        for a in store_list() {
+            println!("{} | {} | {} | {} | {} bytes | {}", a.name, a.publisher, a.version, a.date, a.size, a.id);
+        }
+    }
+
+    #[test]
+    fn store_packages_are_filtered() {
+        let apps = r"C:\Program Files\WindowsApps\X_1.0_x64__abc";
+        assert!(!is_windows_package("5319275A.WhatsAppDesktop", "CN=24803D75-212C-471A-BC57-9EF86AB91435", false, false, false, apps));
+        assert!(is_windows_package("Microsoft.WindowsCalculator", "CN=Microsoft Corporation, O=Microsoft Corporation", false, false, false, apps));
+        assert!(is_windows_package("MicrosoftWindows.Client.WebExperience", "CN=Microsoft Windows, O=Microsoft Corporation", false, false, false, apps));
+        assert!(is_windows_package("Clipchamp.Clipchamp", "CN=33F0F141-36F3-4EC2-A77D-51B53D0BA0E4", false, false, false, apps));
+        assert!(is_windows_package("Vendor.Runtime", "CN=Vendor", false, true, false, apps));
+        assert!(is_windows_package("Vendor.Shell", "CN=Vendor", true, false, false, apps));
+        // Identity package of a desktop program installed elsewhere.
+        assert!(is_windows_package("NotepadPlusPlus", "CN=\"Notepad++\"", false, false, false, r"C:\Program Files\Notepad++\contextMenu"));
+        assert_eq!(civil(0), "19700101");
+        assert_eq!(civil(20_791), "20261204");
     }
 
     #[test]

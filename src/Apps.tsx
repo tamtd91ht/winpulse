@@ -90,7 +90,7 @@ function Confirm() {
           {a.shared && <p><b>{t("ap.warn.shared")}</b></p>}
         </div>
         <p class="muted small">
-          {t("ap.how")} {a.machine && t("ap.how.admin")}
+          {a.store ? t("ap.how.store") : t("ap.how")} {a.machine && t("ap.how.admin")}
         </p>
         <label class="check">
           <input type="checkbox" checked={ack.value} onChange={(e) => (ack.value = (e.target as HTMLInputElement).checked)} />
@@ -148,6 +148,7 @@ export function AppsDialog() {
                     <div class="ellip" title={a.name}>
                       {a.name}
                       {a.shared && <span class="chip">{t("ap.shared")}</span>}
+                      {a.store && <span class="chip">Store</span>}
                     </div>
                     <div class="muted small ellip" title={a.location || undefined}>
                       {meta || a.location}
