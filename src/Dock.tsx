@@ -61,11 +61,47 @@ const claude = signal<{ found: boolean; version: string } | null>(null);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
-function place() {
+/** Where the user left the button. */
+function spot() {
   const { w, h } = size.value;
   // By default just above the action bar most pages end with, so it never sits on their main button.
   const p = pos.value ?? { x: w - FAB - 24, y: h - FAB - 92 };
   return { x: clamp(p.x, EDGE, w - FAB - EDGE), y: clamp(p.y, EDGE, h - FAB - EDGE) };
+}
+
+/** How far the button is raised right now so it does not sit on a page's action buttons. */
+const lift = signal(0);
+/** While being dragged the button follows the pointer, wherever that is. */
+const moving = signal(false);
+
+/** Where the button is drawn. */
+function place() {
+  const p = spot();
+  return moving.value ? p : { x: p.x, y: Math.max(EDGE, p.y - lift.value) };
+}
+
+/** Steps above the bottom action bar when the button would cover one of its buttons. The saved spot is kept. */
+function dodge() {
+  const p = spot();
+  let top = p.y;
+  for (const el of document.querySelectorAll<HTMLElement>(".clean-bar button")) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || p.x >= r.right + 6 || p.x + FAB <= r.left - 6 || p.y >= r.bottom + 6 || p.y + FAB <= r.top - 6) continue;
+    const bar = el.closest(".clean-bar")!.getBoundingClientRect();
+    top = Math.min(top, bar.top - FAB - 8);
+  }
+  const next = p.y - Math.max(EDGE, top);
+  if (next !== lift.value) lift.value = next;
+}
+
+let dodging = 0;
+/** At most one check per frame, however often the page changes. */
+function scheduleDodge() {
+  if (!dodging)
+    dodging = requestAnimationFrame(() => {
+      dodging = 0;
+      dodge();
+    });
 }
 
 /** The panel sits beside the button, on whichever side has room. */
@@ -89,7 +125,13 @@ let wired = false;
 async function wire() {
   if (wired) return;
   wired = true;
-  window.addEventListener("resize", () => (size.value = { w: window.innerWidth, h: window.innerHeight }));
+  window.addEventListener("resize", () => {
+    size.value = { w: window.innerWidth, h: window.innerHeight };
+    scheduleDodge();
+  });
+  // Action bars come and go with pages, scans and selections.
+  new MutationObserver(scheduleDodge).observe(document.body, { childList: true, subtree: true });
+  scheduleDodge();
   await listen<{ kind: string; text: string }>("chat-event", (e) => {
     if (e.payload.kind === "look") {
       looking.value = true;
@@ -351,6 +393,7 @@ export function Dock() {
           // A few pixels of wobble is still a click.
           if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) return;
           d.moved = true;
+          moving.value = true;
           pos.value = { x: e.clientX - d.dx, y: e.clientY - d.dy };
         }}
         onPointerUp={(e) => {
@@ -359,12 +402,17 @@ export function Dock() {
           (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
           if (!d) return;
           if (d.moved) {
-            const p = place();
+            const p = spot();
             pos.value = p;
             localStorage.setItem(KEY, JSON.stringify(p));
+            moving.value = false;
+            dodge();
           } else open.value = !open.value;
         }}
-        onPointerCancel={() => (drag.current = null)}
+        onPointerCancel={() => {
+          drag.current = null;
+          moving.value = false;
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
