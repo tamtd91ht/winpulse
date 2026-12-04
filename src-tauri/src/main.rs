@@ -5,7 +5,9 @@ mod config;
 mod disk;
 mod engine;
 mod gpu;
+mod apps;
 mod junk;
+mod media;
 mod procinfo;
 mod risk;
 mod sampler;
@@ -364,6 +366,7 @@ fn save_settings(mut settings: Settings, app: AppHandle, state: State<'_, Shared
     let autostart_changed = {
         let mut cur = state.settings.lock().unwrap();
         let changed = cur.autostart != settings.autostart;
+        settings.shell_menu = cur.shell_menu; // changed only by its own command, which also edits the registry
         // Folder grants only change through the folder picker, never through a settings save.
         settings.ai_folders = cur.ai_folders.clone();
         *cur = settings.clone();
@@ -685,6 +688,9 @@ fn listen_for_wake(app: AppHandle) {
         }
         while WaitForSingleObject(h, u32::MAX) == 0 {
             show_main(&app);
+            // A launch from the Explorer menu leaves its file here; give its siblings a moment.
+            std::thread::sleep(Duration::from_millis(200));
+            media::inbox_drain(&app);
         }
     });
 }
@@ -694,6 +700,10 @@ fn listen_for_wake(app: AppHandle) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let background = args.iter().any(|a| a == "--background");
+    // "Compress with WinPulse" from Explorer: hand the file to whichever instance ends up running.
+    if let Some(file) = args.iter().position(|a| a == "--compress").and_then(|i| args.get(i + 1)) {
+        media::inbox_push(file);
+    }
     if args.iter().any(|a| a == "--relaunched") {
         // Give the non-elevated instance time to exit so single-instance does not bounce us.
         std::thread::sleep(Duration::from_millis(1500));
@@ -737,6 +747,19 @@ fn main() {
             junk::ai_status,
             junk::ai_run,
             junk::ai_cancel,
+            apps::apps_list,
+            apps::apps_uninstall,
+            media::media_state,
+            media::media_pick,
+            media::media_add,
+            media::media_remove,
+            media::media_start,
+            media::media_pause,
+            media::media_cancel,
+            media::media_recycle,
+            media::ffmpeg_install,
+            media::ffmpeg_remove,
+            media::shell_menu_set,
             disk_reveal
         ])
         .on_window_event(|window, event| {
@@ -781,6 +804,10 @@ fn main() {
                 }
             }
             let settings = Shared::load_settings(&dir);
+            if settings.shell_menu {
+                // Keeps the Explorer menu pointing at this executable too.
+                media::shell_menu(true, settings.language == "vi");
+            }
             if settings.autostart {
                 // Keeps the start-up entry pointing at this executable after a rename or move.
                 let _ = app.autolaunch().enable();
@@ -801,6 +828,7 @@ fn main() {
             app.manage(shared.clone());
             app.manage(DiskState::default());
             app.manage(Arc::new(junk::JunkState::default()));
+            app.manage(Arc::new(media::MediaState::default()));
 
             let menu = build_menu(&handle, &settings)?;
             let mut tray = TrayIconBuilder::with_id("tray")
@@ -840,6 +868,7 @@ fn main() {
                 .spawn(move || monitor(mon_app, shared, rx))?;
 
             listen_for_wake(handle.clone());
+            media::inbox_drain(&handle);
             if !background {
                 show_main(&handle);
             }

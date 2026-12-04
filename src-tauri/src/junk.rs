@@ -63,17 +63,17 @@ fn long(path: &str) -> PathBuf {
 
 // ------------------------------------------------------------------ images (WIC)
 
-struct Wic(IWICImagingFactory);
+pub(crate) struct Wic(IWICImagingFactory);
 
 impl Wic {
-    fn new() -> Option<Wic> {
+    pub(crate) fn new() -> Option<Wic> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok().map(Wic)
         }
     }
 
-    fn frame(&self, path: &str) -> windows::core::Result<(IWICBitmapFrameDecode, u32, u32)> {
+    pub(crate) fn frame(&self, path: &str) -> windows::core::Result<(IWICBitmapFrameDecode, u32, u32)> {
         unsafe {
             let w = wide(path);
             let dec = self.0.CreateDecoderFromFilename(PCWSTR(w.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
@@ -95,7 +95,7 @@ impl Wic {
     }
 
     /// BGRA pixels of the image squeezed to exactly `w` x `h`.
-    fn pixels(&self, frame: &IWICBitmapFrameDecode, w: u32, h: u32) -> windows::core::Result<Vec<u8>> {
+    pub(crate) fn pixels(&self, frame: &IWICBitmapFrameDecode, w: u32, h: u32) -> windows::core::Result<Vec<u8>> {
         unsafe {
             let conv = self.scaled(frame, w, h, &GUID_WICPixelFormat32bppBGRA)?;
             let mut buf = vec![0u8; (w * h * 4) as usize];
@@ -104,13 +104,50 @@ impl Wic {
         }
     }
 
-    fn save_jpeg(&self, frame: &IWICBitmapFrameDecode, w: u32, h: u32, out: &Path) -> windows::core::Result<()> {
+    /// Writes a JPEG. `quality` is 0..1; `keep_meta` carries EXIF (date, GPS, orientation) over from a JPEG source.
+    pub(crate) fn save_jpeg(&self, frame: &IWICBitmapFrameDecode, w: u32, h: u32, out: &Path, quality: Option<f32>, keep_meta: bool) -> windows::core::Result<()> {
+        use windows::core::Interface;
+        use windows::Win32::System::Com::StructuredStorage::{IPropertyBag2, PROPBAG2};
         unsafe {
             let conv = self.scaled(frame, w, h, &GUID_WICPixelFormat24bppBGR)?;
             let stream = self.0.CreateStream()?;
             let name = wide(&out.to_string_lossy());
             stream.InitializeFromFilename(PCWSTR(name.as_ptr()), GENERIC_WRITE.0)?;
             let enc = self.0.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
+            enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            let mut slot = None;
+            let mut bag: Option<IPropertyBag2> = None;
+            enc.CreateNewFrame(&mut slot, &mut bag)?;
+            let f = slot.ok_or_else(windows::core::Error::empty)?;
+            if let (Some(q), Some(bag)) = (quality, bag.as_ref()) {
+                let mut key = wide("ImageQuality");
+                let option = PROPBAG2 { pstrName: windows::core::PWSTR(key.as_mut_ptr()), ..Default::default() };
+                let value = windows::Win32::System::Variant::VARIANT::from(q);
+                bag.Write(1, &option, &value)?;
+            }
+            f.Initialize(bag.as_ref())?;
+            f.SetSize(w, h)?;
+            let mut fmt = GUID_WICPixelFormat24bppBGR;
+            f.SetPixelFormat(&mut fmt)?;
+            if keep_meta {
+                if let (Ok(from), Ok(to)) = (frame.cast::<IWICMetadataBlockReader>(), f.cast::<IWICMetadataBlockWriter>()) {
+                    let _ = to.InitializeFromBlockReader(&from);
+                }
+            }
+            f.WriteSource(&conv, std::ptr::null())?;
+            f.Commit()?;
+            enc.Commit()
+        }
+    }
+
+    /// Lossless PNG at the original size.
+    pub(crate) fn save_png(&self, frame: &IWICBitmapFrameDecode, w: u32, h: u32, out: &Path) -> windows::core::Result<()> {
+        unsafe {
+            let conv = self.scaled(frame, w, h, &GUID_WICPixelFormat24bppBGR)?;
+            let stream = self.0.CreateStream()?;
+            let name = wide(&out.to_string_lossy());
+            stream.InitializeFromFilename(PCWSTR(name.as_ptr()), GENERIC_WRITE.0)?;
+            let enc = self.0.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
             enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
             let mut slot = None;
             enc.CreateNewFrame(&mut slot, std::ptr::null_mut())?;
@@ -131,7 +168,7 @@ thread_local! {
 }
 
 /// Size that fits `max` on the longer side, never enlarging.
-fn fit(w: u32, h: u32, max: u32) -> (u32, u32) {
+pub(crate) fn fit(w: u32, h: u32, max: u32) -> (u32, u32) {
     let m = w.max(h);
     if m <= max {
         return (w, h);
@@ -606,7 +643,7 @@ pub struct ApplyResult {
     error: &'static str,
 }
 
-fn recycle(path: &str) -> bool {
+pub(crate) fn recycle(path: &str) -> bool {
     use windows_sys::Win32::UI::Shell::{SHFileOperationW, SHFILEOPSTRUCTW};
     let mut from = wide(path);
     from.push(0); // the list ends with a second NUL
@@ -1158,7 +1195,7 @@ fn run_ai(app: &AppHandle, scan: &JunkScan, run: &AiRun, settings: (bool, bool, 
             let f = &scan.files[i as usize];
             if let Ok((frame, w, h)) = wic.frame(&f.path) {
                 let (tw, th) = fit(w, h, 512);
-                if wic.save_jpeg(&frame, tw, th, &work.join("thumbs").join(format!("{}.jpg", i))).is_ok() {
+                if wic.save_jpeg(&frame, tw, th, &work.join("thumbs").join(format!("{}.jpg", i)), None, false).is_ok() {
                     made += 1;
                 }
             }

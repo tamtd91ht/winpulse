@@ -823,6 +823,10 @@ pub fn low_priority() {
     unsafe { SetThreadPriority(GetCurrentThread(), -1) };
 }
 
+pub fn normal_priority() {
+    unsafe { SetThreadPriority(GetCurrentThread(), 0) };
+}
+
 pub fn normalize(input: &str) -> Option<String> {
     let t = input.trim().replace('/', "\\");
     let t = t.trim_end_matches('\\');

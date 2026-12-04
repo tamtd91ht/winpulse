@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api, type CleanResult, type CleanTick, type DiskFinding, type DiskNode, type DiskRule, type DiskSummary, type Drive } from "./api";
 import { fmtBytes, fmtDate, fmtNum, t } from "./i18n";
 import { elevated, lang, showToast } from "./store";
+import { AppsButton, AppsDialog } from "./Apps";
 import { Icon, RiskBadge, Section, StatusGlyph } from "./ui";
 
 // ------------------------------------------------------------------ state
@@ -925,6 +926,7 @@ export function Disk() {
             <DriveCard d={d} />
           ))}
           <div class="grow" />
+          <AppsButton />
           {scanning.value ? (
             <button type="button" class="btn" onClick={() => api.diskCancel()}>
               <Icon name="close" size={13} /> {t("dk.cancel")}
@@ -986,6 +988,7 @@ export function Disk() {
       )}
       <CleanDialog />
       <CleanProgress />
+      <AppsDialog />
     </div>
   );
 }

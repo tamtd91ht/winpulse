@@ -81,6 +81,44 @@ export interface Settings {
   ai_images: boolean;
   ai_read: boolean;
   ai_model: string;
+  media_level: string;
+  media_vcodec: string;
+  media_engine: string;
+  media_audio: string;
+  shell_menu: boolean;
+}
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  date: string;
+  size: number;
+  location: string;
+  machine: boolean;
+  shared: boolean;
+}
+
+export interface MediaJob {
+  path: string;
+  name: string;
+  kind: "image" | "video" | "audio";
+  size: number;
+  status: "wait" | "run" | "done" | "skip" | "fail" | "stop";
+  pct: number;
+  out: string;
+  out_size: number;
+  note: string;
+  recycled: boolean;
+}
+
+export interface MediaView {
+  jobs: MediaJob[];
+  running: boolean;
+  paused: boolean;
+  ffmpeg: { found: boolean; own: boolean; version: string; downloading: boolean; got: number; total: number; error: string };
+  focus: boolean;
 }
 
 export interface JunkItem {
@@ -313,6 +351,19 @@ export const api = {
   aiStatus: () => invoke<{ found: boolean; version: string }>("ai_status"),
   aiRun: (wish: string) => invoke<void>("ai_run", { wish }),
   aiCancel: () => invoke<void>("ai_cancel"),
+  appsList: () => invoke<InstalledApp[]>("apps_list"),
+  appsUninstall: (id: string) => invoke<void>("apps_uninstall", { id }),
+  mediaState: () => invoke<MediaView>("media_state"),
+  mediaPick: () => invoke<number>("media_pick"),
+  mediaAdd: (paths: string[]) => invoke<number>("media_add", { paths }),
+  mediaRemove: (path: string | null) => invoke<void>("media_remove", { path }),
+  mediaStart: () => invoke<void>("media_start"),
+  mediaPause: (on: boolean) => invoke<void>("media_pause", { on }),
+  mediaCancel: () => invoke<void>("media_cancel"),
+  mediaRecycle: () => invoke<number>("media_recycle"),
+  ffmpegInstall: () => invoke<void>("ffmpeg_install"),
+  ffmpegRemove: () => invoke<void>("ffmpeg_remove"),
+  shellMenuSet: (on: boolean) => invoke<void>("shell_menu_set", { on }),
 };
 
 // Flags mirrored from src-tauri/src/risk.rs

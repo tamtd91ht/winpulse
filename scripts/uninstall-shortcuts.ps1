@@ -39,5 +39,14 @@ foreach ($value in @($name, 'winpulse', 'Desktop Optimize', 'desktop-optimize'))
   }
 }
 
+# Muc "Nen bang WinPulse" tren menu chuot phai cua Explorer.
+Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations' -ErrorAction SilentlyContinue | ForEach-Object {
+  $key = Join-Path $_.PSPath 'shell\WinPulse.Compress'
+  if (Test-Path $key) {
+    Remove-Item $key -Recurse -Force
+    Write-Host "Da xoa muc menu chuot phai: $($_.PSChildName)"
+  }
+}
+
 Write-Host ''
 Write-Host 'Xong. Cau hinh cua ban van con trong %APPDATA%\com.winpulse.app.'

@@ -70,6 +70,16 @@ pub struct Settings {
     pub ai_read: bool,
     /// Model passed to Claude Code; empty uses its own default.
     pub ai_model: String,
+    /// balanced | small
+    pub media_level: String,
+    /// h264 | hevc
+    pub media_vcodec: String,
+    /// eco (half the cores) | fast (all cores) | gpu
+    pub media_engine: String,
+    /// mp3 | m4a | flac
+    pub media_audio: String,
+    /// "Compress with WinPulse" on the Explorer right-click menu.
+    pub shell_menu: bool,
 }
 
 impl Default for Settings {
@@ -90,6 +100,11 @@ impl Default for Settings {
             ai_images: true,
             ai_read: false,
             ai_model: "sonnet".into(),
+            media_level: "balanced".into(),
+            media_vcodec: "h264".into(),
+            media_engine: "eco".into(),
+            media_audio: "mp3".into(),
+            shell_menu: false,
         }
     }
 }
