@@ -5,6 +5,7 @@ import { Assistant } from "./Assistant";
 import { Compress } from "./Compress";
 import { ConfirmDialog } from "./Detail";
 import { Disk } from "./Disk";
+import { Dock } from "./Dock";
 import { t } from "./i18n";
 import { Automation, LogView, SettingsView } from "./Pages";
 import { elevated, ready, refreshLog, settings, snapshot, toast, updateSettings, view, type View } from "./store";
@@ -18,7 +19,8 @@ function Header() {
   const s = settings.value!;
   const sys = snapshot.value?.sys;
   const h = sys ? health(sys) : 0;
-  const tabs: View[] = ["dashboard", "disk", "assistant", "compress", "automation", "log", "settings"];
+  // The assistant is the floating button, not a tab; its folder clean-up page opens from there.
+  const tabs: View[] = ["dashboard", "disk", "compress", "automation", "log", "settings"];
   return (
     <header class="topbar">
       <div class="brand">
@@ -88,6 +90,7 @@ export function App() {
         {view.value === "settings" && <SettingsView />}
       </main>
       <ConfirmDialog />
+      <Dock />
       {toast.value && (
         <div class={`toast ${toast.value.kind}`} role="status">
           {toast.value.text}

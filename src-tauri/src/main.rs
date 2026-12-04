@@ -6,6 +6,7 @@ mod disk;
 mod engine;
 mod gpu;
 mod apps;
+mod chat;
 mod junk;
 mod media;
 mod procinfo;
@@ -748,6 +749,9 @@ fn main() {
             junk::ai_run,
             junk::ai_cancel,
             apps::apps_list,
+            chat::chat_ask,
+            chat::chat_cancel,
+            chat::chat_shot,
             apps::apps_uninstall,
             media::media_state,
             media::media_pick,
@@ -776,6 +780,10 @@ fn main() {
                 }
                 if let Some(j) = window.app_handle().try_state::<Arc<junk::JunkState>>() {
                     j.release();
+                }
+                // Nobody is left to read an answer.
+                if let Some(c) = window.app_handle().try_state::<chat::Chat>() {
+                    c.stop();
                 }
                 // Hand the pages the UI session touched back to Windows.
                 unsafe {
@@ -829,6 +837,7 @@ fn main() {
             app.manage(DiskState::default());
             app.manage(Arc::new(junk::JunkState::default()));
             app.manage(Arc::new(media::MediaState::default()));
+            app.manage(Arc::new(chat::ChatState::default()));
 
             let menu = build_menu(&handle, &settings)?;
             let mut tray = TrayIconBuilder::with_id("tray")

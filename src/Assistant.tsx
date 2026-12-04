@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api, type AiDone, type JunkGroup, type JunkItem, type JunkSummary, type Proposal } from "./api";
 import { fmtBytes, fmtDate, fmtNum, t } from "./i18n";
 import { settings, showToast, updateSettings } from "./store";
-import { compressFiles } from "./Compress";
+import { compressFiles, isMedia } from "./Compress";
 import { Icon, Section } from "./ui";
 
 // ------------------------------------------------------------------ state
@@ -43,7 +43,6 @@ const pickedSize = computed(() => {
 });
 const busy = computed(() => scanning.value || applying.value || asking.value);
 
-const MEDIA = /\.(jpe?g|png|bmp|tiff?|mp4|mov|mkv|avi|wmv|webm|m4v|wav|flac|aiff?|mp3|m4a)$/i;
 const KINDS = ["dup", "similar", "blank", "broken", "empty"] as const;
 const COPIES = new Set(["dup", "similar"]);
 const tail = (p: string) => p.split("\\").pop() ?? p;
@@ -470,7 +469,7 @@ function Preview({ it }: { it: JunkItem }) {
         <button type="button" class="btn small" onClick={() => api.diskReveal(it.path)}>
           <Icon name="folder" size={13} /> {t("ai.reveal")}
         </button>
-        {MEDIA.test(it.name) && (
+        {isMedia(it.name) && (
           <button type="button" class="btn small" onClick={() => compressFiles([it.path])}>
             <Icon name="leaf" size={13} /> {t("cp.send")}
           </button>

@@ -34,6 +34,10 @@ export async function wireCompress() {
   await refresh();
 }
 
+/** The same file types the compressor accepts. */
+export const isMedia = (name: string) =>
+  /\.(jpe?g|png|bmp|tiff?|heic|webp|mp4|mov|mkv|avi|wmv|webm|m4v|mts|m2ts|ts|flv|3gp|mpg|wav|flac|aiff?|mp3|m4a|aac|ogg|opus|wma)$/i.test(name);
+
 /** Lets other pages hand files over. */
 export async function compressFiles(paths: string[]) {
   await api.mediaAdd(paths);

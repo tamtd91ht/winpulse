@@ -964,7 +964,7 @@ impl AiRun {
 
 /// Where the user's own Claude Code lives. The app carries no key or token: it
 /// runs that program, which uses the sign-in it already has.
-fn claude_path() -> Option<PathBuf> {
+pub(crate) fn claude_path() -> Option<PathBuf> {
     let found = std::process::Command::new("where").arg("claude").creation_flags(NO_WINDOW).output().ok();
     let listed: Vec<PathBuf> = found
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| PathBuf::from(l.trim())).filter(|p| p.is_file()).collect())
@@ -978,7 +978,7 @@ fn claude_path() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-fn claude_command(path: &Path) -> std::process::Command {
+pub(crate) fn claude_command(path: &Path) -> std::process::Command {
     let mut c = if path.extension().map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false) {
         std::process::Command::new(path)
     } else {

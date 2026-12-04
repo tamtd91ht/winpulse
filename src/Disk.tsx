@@ -5,6 +5,7 @@ import { api, type CleanResult, type CleanTick, type DiskFinding, type DiskNode,
 import { fmtBytes, fmtDate, fmtNum, t } from "./i18n";
 import { elevated, lang, showToast } from "./store";
 import { AppsButton, AppsDialog } from "./Apps";
+import { compressFiles, isMedia } from "./Compress";
 import { Icon, RiskBadge, Section, StatusGlyph } from "./ui";
 
 // ------------------------------------------------------------------ state
@@ -25,6 +26,24 @@ const picked = signal<Set<string>>(new Set());
 /// path -> bytes freed in this session.
 const cleaned = signal<Map<string, number>>(new Map());
 const confirming = signal(false);
+/** Pictures, videos and audio ticked in the largest-files list, to be compressed. */
+const mediaPicked = signal<Set<string>>(new Set());
+/** Files inside programs or Windows are left alone: a copy next to them helps nobody. */
+const compressible = (n: DiskNode) => n.file && n.verdict !== 4 && isMedia(n.name);
+
+function pickMedia(paths: string[], on: boolean) {
+  const s = new Set(mediaPicked.value);
+  for (const p of paths) on ? s.add(p) : s.delete(p);
+  mediaPicked.value = s;
+}
+
+async function compressPicked(s: DiskSummary) {
+  // Only what is still in this list: a new scan may have dropped some.
+  const paths = s.top_files.filter((n) => mediaPicked.value.has(n.path)).map((n) => n.path);
+  if (paths.length === 0) return;
+  mediaPicked.value = new Set();
+  await compressFiles(paths);
+}
 
 interface CleanJob {
   items: { path: string; rule: DiskRule; size: number }[];
@@ -501,11 +520,26 @@ function Tree({ s }: { s: DiskSummary }) {
 }
 
 function Files({ s }: { s: DiskSummary }) {
+  const media = s.top_files.filter(compressible).map((n) => n.path);
+  const on = media.filter((p) => mediaPicked.value.has(p)).length;
   return (
     <div class="table-wrap">
       <table class="tree">
         <thead>
           <tr>
+            <th class="w-check">
+              <input
+                type="checkbox"
+                aria-label={t("dk.media.all")}
+                title={t("dk.media.all")}
+                disabled={media.length === 0}
+                checked={on > 0 && on === media.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = on > 0 && on < media.length;
+                }}
+                onChange={(e) => pickMedia(media, (e.target as HTMLInputElement).checked)}
+              />
+            </th>
             <th class="pad-h">{t("dk.col.name")}</th>
             <th class="pad-h w-verdict">{t("dk.col.verdict")}</th>
             <th class="num pad-h">{t("dk.col.size")}</th>
@@ -515,6 +549,17 @@ function Files({ s }: { s: DiskSummary }) {
         <tbody>
           {s.top_files.map((n) => (
             <tr class={selected.value?.node?.id === n.id ? "selected" : ""} onClick={() => (selected.value = { node: n })}>
+              <td class="w-check">
+                {compressible(n) && (
+                  <input
+                    type="checkbox"
+                    aria-label={t("dk.media.one", { n: n.name })}
+                    checked={mediaPicked.value.has(n.path)}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => pickMedia([n.path], (e.target as HTMLInputElement).checked)}
+                  />
+                )}
+              </td>
               <td class="name">
                 <div class="title">{n.name}</div>
                 <div class="sub">{n.path.slice(0, n.path.length - n.name.length - 1)}</div>
@@ -528,6 +573,24 @@ function Files({ s }: { s: DiskSummary }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Under the largest-files list: what is ticked for compressing. */
+function MediaBar({ s }: { s: DiskSummary }) {
+  const chosen = s.top_files.filter((n) => mediaPicked.value.has(n.path));
+  const any = s.top_files.some(compressible);
+  return (
+    <div class="clean-bar">
+      <span class={chosen.length ? "" : "muted"}>
+        {chosen.length
+          ? t("dk.media.picked", { n: fmtNum(chosen.length), v: fmtBytes(chosen.reduce((a, n) => a + n.size, 0)) })
+          : t(any ? "dk.media.none" : "dk.media.absent")}
+      </span>
+      <button type="button" class="btn primary" disabled={chosen.length === 0} title={t("dk.media.d")} onClick={() => compressPicked(s)}>
+        <Icon name="leaf" size={13} /> {t("dk.media.go")}
+      </button>
     </div>
   );
 }
@@ -677,6 +740,11 @@ function NodeDetail({ n }: { n: DiskNode }) {
             <button type="button" class="btn small" onClick={() => api.diskReveal(n.path)}>
               <Icon name="folder" size={13} /> {t("dk.reveal")}
             </button>
+            {compressible(n) && (
+              <button type="button" class="btn small" onClick={() => compressFiles([n.path])}>
+                <Icon name="leaf" size={13} /> {t("cp.send")}
+              </button>
+            )}
             {!n.file && !n.denied && n.id !== 0 && (
               <button type="button" class="btn small" onClick={() => scanFolder(n.path)}>
                 <Icon name="search" size={13} /> {t("dk.scanHere")}
@@ -972,14 +1040,18 @@ export function Disk() {
             {tab.value === "plan" && <Plan s={s} />}
             {tab.value === "tree" && <Tree s={s} />}
             {tab.value === "files" && <Files s={s} />}
-            <div class="clean-bar">
-              <span class={picked.value.size ? "" : "muted"}>
-                {picked.value.size ? t("dk.picked", { n: picked.value.size, v: fmtBytes(pickedSize.value) }) : t("dk.picked.none")}
-              </span>
-              <button type="button" class="btn primary" disabled={picked.value.size === 0 || busy.value} onClick={() => (confirming.value = true)}>
-                <Icon name="broom" size={13} /> {t("dk.clean")}
-              </button>
-            </div>
+            {tab.value === "files" ? (
+              <MediaBar s={s} />
+            ) : (
+              <div class="clean-bar">
+                <span class={picked.value.size ? "" : "muted"}>
+                  {picked.value.size ? t("dk.picked", { n: picked.value.size, v: fmtBytes(pickedSize.value) }) : t("dk.picked.none")}
+                </span>
+                <button type="button" class="btn primary" disabled={picked.value.size === 0 || busy.value} onClick={() => (confirming.value = true)}>
+                  <Icon name="broom" size={13} /> {t("dk.clean")}
+                </button>
+              </div>
+            )}
           </div>
           <aside class="panel side detail">
             <Side s={s} />

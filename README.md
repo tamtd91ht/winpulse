@@ -67,6 +67,9 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 - Claude nhận danh sách tệp (tên, kích thước, ngày) và, nếu bật, ảnh thu nhỏ 512px. Mở nội dung tài liệu là một tuỳ chọn riêng, mặc định tắt.
 - Claude chỉ đề xuất (xoá, chuyển, giữ) kèm lý do. Mọi thao tác do bạn tick và xác nhận, và phần lõi kiểm tra lại từng tệp: phải nằm trong thư mục đã quét, không đổi từ lúc quét, và mỗi nhóm tệp trùng/ảnh giống nhau luôn còn ít nhất một bản.
 - Xoá nghĩa là đưa vào Thùng rác của Windows, khôi phục được. Chuyển tệp không bao giờ ghi đè: tên trùng sẽ được đánh số.
+- Trợ lý là một nút nổi ở góc dưới bên phải, kéo thả được tới bất kỳ đâu (vị trí được nhớ). Bấm vào để mở khung chat; trang dọn thư mục mở từ nút "Dọn thư mục" trong khung đó.
+- Chat hỏi đáp cũng chạy qua Claude Code đã cài trên máy. Câu hỏi được gửi kèm phần chữ của trang đang mở khi bật "Đọc màn hình", và ảnh chụp **riêng cửa sổ WinPulse** khi bật "Chụp màn hình" (mặc định tắt; không chụp ứng dụng khác). Claude chỉ được cấp công cụ Read để xem ảnh đó, chạy trong một thư mục tạm riêng.
+- Chat chỉ trả lời, không tự thao tác gì trên máy. Cuộc trò chuyện chỉ nằm trong bộ nhớ của cửa sổ, không lưu ra đĩa; đóng cửa sổ là dừng câu đang trả lời. Khi không hỏi, không có tiến trình nào chạy.
 
 ### Nén tệp (ảnh, video, âm thanh)
 
@@ -75,6 +78,7 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 - Ảnh dùng bộ mã hoá có sẵn của Windows (WIC), giữ EXIF. Ảnh trong suốt, ảnh chụp màn hình/đồ hoạ PNG, HEIC/WebP và tệp đã nén kỹ sẽ được bỏ qua kèm lý do.
 - Video và âm thanh cần FFmpeg. Ứng dụng không kèm sẵn: chỉ tải khi bạn bấm (từ gyan.dev, kiểm tra SHA-256), giữ lại một tệp `ffmpeg.exe` và gỡ được bất cứ lúc nào. FFmpeg có sẵn trong `PATH` sẽ được dùng thay.
 - Mặc định H.264 + AAC (mở được ở mọi nơi), chạy ở mức ưu tiên thấp với nửa số nhân CPU. H.265, dùng hết CPU và mã hoá bằng GPU là tuỳ chọn.
+- Ngoài trang "Nén tệp", có thể tick nhiều ảnh/video/âm thanh trong danh sách "Tệp lớn nhất" sau khi quét ổ đĩa rồi bấm "Nén tệp đã chọn…"; tệp nằm trong chương trình hoặc Windows không tick được.
 - Đóng cửa sổ không dừng việc nén: nó chạy tiếp trong khay và báo khi xong. Khi không nén, tính năng này không chạy gì cả.
 - Mục "Nén bằng WinPulse" trên menu chuột phải là vài khoá registry trong `HKCU` (không có shell extension nào nạp vào Explorer), mặc định tắt. Trên Windows 11 nó nằm trong "Show more options".
 
