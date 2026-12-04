@@ -12,6 +12,7 @@ mod media;
 mod procinfo;
 mod risk;
 mod sampler;
+mod update;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -824,7 +825,9 @@ fn main() {
             media::ffmpeg_install,
             media::ffmpeg_remove,
             media::shell_menu_set,
-            disk_reveal
+            disk_reveal,
+            update::update_check,
+            update::update_apply
         ])
         .on_window_event(|window, event| {
             // Closing the window drops the scan result and stops a running scan or clean.

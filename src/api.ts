@@ -89,6 +89,16 @@ export interface Settings {
   shell_menu: boolean;
 }
 
+export interface UpdateInfo {
+  /** False when this copy was not installed from a source repo that is still there. */
+  supported: boolean;
+  /** Commits on the remote that the repo does not have yet. */
+  behind: number;
+  /** The repo's source differs from what this build was made from. */
+  local: boolean;
+  offline: boolean;
+}
+
 export interface InstalledApp {
   id: string;
   name: string;
@@ -332,6 +342,8 @@ export const api = {
   clearLog: () => invoke<void>("clear_log"),
   relaunchAdmin: () => invoke<boolean>("relaunch_admin"),
   quit: () => invoke<void>("quit_app"),
+  updateCheck: () => invoke<UpdateInfo>("update_check"),
+  updateApply: () => invoke<boolean>("update_apply"),
   diskDrives: () => invoke<Drive[]>("disk_drives"),
   diskScan: (path: string) => invoke<void>("disk_scan", { path }),
   diskPick: (start: string) => invoke<string | null>("disk_pick", { start }),

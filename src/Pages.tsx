@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { api, F, type Rule, type Settings } from "./api";
 import { fmtBytes, fmtPct, fmtTime, t } from "./i18n";
-import { appVersion, elevated, groups, log, refreshLog, settings, updateSettings } from "./store";
+import { appVersion, applyUpdate, checkUpdate, elevated, groups, log, refreshLog, settings, update, updateChecking, updateReady, updateSettings, updating } from "./store";
 import { detailText, errorText } from "./Detail";
 import { Icon, Section, StatusGlyph, Toggle } from "./ui";
 
@@ -312,6 +312,27 @@ export function SettingsView() {
             </button>
           </div>
           <p class="muted small">{t("set.version", { v: appVersion.value })}</p>
+          {update.value?.supported && (
+            <>
+              <p class="muted">
+                {updateReady.value
+                  ? `${update.value.behind > 0 ? t("upd.remote", { n: update.value.behind }) : t("upd.local")} ${t("upd.hint")}`
+                  : update.value.offline
+                    ? t("upd.offline")
+                    : t("upd.none")}
+              </p>
+              <div class="actions">
+                {updateReady.value && (
+                  <button type="button" class="btn primary" disabled={updating.value} onClick={applyUpdate}>
+                    <Icon name="refresh" size={14} /> {updating.value ? t("upd.busy") : t("upd.btn")}
+                  </button>
+                )}
+                <button type="button" class="btn" disabled={updateChecking.value} onClick={checkUpdate}>
+                  {updateChecking.value ? t("upd.checking") : t("upd.check")}
+                </button>
+              </div>
+            </>
+          )}
         </Section>
       </div>
     </div>

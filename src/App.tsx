@@ -8,7 +8,7 @@ import { Disk } from "./Disk";
 import { Dock } from "./Dock";
 import { t } from "./i18n";
 import { Automation, LogView, SettingsView } from "./Pages";
-import { elevated, ready, refreshLog, settings, snapshot, toast, updateSettings, view, type View } from "./store";
+import { applyUpdate, elevated, ready, refreshLog, settings, snapshot, toast, update, updateReady, updateSettings, updating, view, type View } from "./store";
 import { Icon, StatusGlyph, Toggle } from "./ui";
 
 const HEALTH = ["health.ok", "health.busy", "health.high", "health.critical"];
@@ -45,6 +45,17 @@ function Header() {
         ))}
       </nav>
       <div class="grow" />
+      {updateReady.value && (
+        <button
+          type="button"
+          class="btn small primary"
+          disabled={updating.value}
+          title={`${update.value!.behind > 0 ? t("upd.remote", { n: update.value!.behind }) : t("upd.local")} ${t("upd.hint")}`}
+          onClick={applyUpdate}
+        >
+          <Icon name="refresh" size={13} /> {updating.value ? t("upd.busy") : t("upd.btn")}
+        </button>
+      )}
       {sys && (
         <span class={`pill health-${h}`}>
           <StatusGlyph level={HEALTH_GLYPH[h]} />

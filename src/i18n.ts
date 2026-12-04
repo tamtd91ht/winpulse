@@ -768,6 +768,20 @@ const D: Record<string, [string, string]> = {
   "set.self": ["Ứng dụng này đang dùng", "This app is using"],
   "set.quit": ["Thoát hẳn ứng dụng", "Quit the app"],
   "set.version": ["Phiên bản {v}", "Version {v}"],
+  "upd.btn": ["Cập nhật", "Update"],
+  "upd.busy": ["Đang cập nhật…", "Updating…"],
+  "upd.check": ["Kiểm tra cập nhật", "Check for updates"],
+  "upd.checking": ["Đang kiểm tra…", "Checking…"],
+  "upd.remote": ["Có bản mới: {n} thay đổi chưa tải về.", "A new version is available: {n} change(s) not pulled yet."],
+  "upd.local": ["Source trên máy mới hơn bản đang chạy.", "The source on this machine is newer than the running build."],
+  "upd.none": ["Đang là bản mới nhất.", "You are on the latest version."],
+  "upd.offline": ["Không kết nối được kho mã để kiểm tra.", "Could not reach the repository to check."],
+  "upd.hint": ["Tải source mới, build và cài đè trong một cửa sổ riêng, rồi mở lại app.", "Pulls the new source, builds and installs it in a separate window, then reopens the app."],
+  "upd.started": [
+    "Đang build bản mới trong cửa sổ riêng (vài phút). App sẽ tự mở lại khi xong.",
+    "Building the new version in a separate window (a few minutes). The app reopens when it is done.",
+  ],
+  "upd.failed": ["Không chạy được trình cập nhật.", "Could not start the updater."],
 };
 
 export function t(key: string, params?: Record<string, string | number>): string {

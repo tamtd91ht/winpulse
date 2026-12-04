@@ -27,7 +27,7 @@ pnpm desktop:update     # build + cài đè trong một lệnh
 pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 ```
 
-Lối tắt luôn chạy bản khớp với source trong repo: mỗi lần mở, nó so source với bản đang cài; nếu source đã đổi (sửa tay hay `git pull`) thì tự build và cài lại rồi mới mở app, build lỗi thì mở bản cũ.
+App tự kiểm tra bản mới mỗi lần mở cửa sổ: khi remote có commit mới, hoặc source trong repo khác bản đang cài, thanh trên cùng hiện nút **Cập nhật**. Bấm vào thì nó `git pull`, build và cài đè trong một cửa sổ riêng rồi mở lại app; trong lúc build app vẫn dùng bình thường.
 
 ## Kiến trúc
 

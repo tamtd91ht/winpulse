@@ -1,6 +1,7 @@
 import { computed, signal } from "@preact/signals";
 import { listen } from "@tauri-apps/api/event";
-import { api, type HistPoint, type KbItem, type LogEntry, type Settings, type Snapshot } from "./api";
+import { api, type HistPoint, type KbItem, type LogEntry, type Settings, type Snapshot, type UpdateInfo } from "./api";
+import { t } from "./i18n";
 import { buildGroups } from "./analysis";
 
 export const ready = signal(false);
@@ -40,6 +41,32 @@ export async function updateSettings(mutate: (s: Settings) => void) {
   }
 }
 
+export const update = signal<UpdateInfo | null>(null);
+export const updateChecking = signal(false);
+/** The updater window was started; it replaces this process when the build is done. */
+export const updating = signal(false);
+export const updateReady = computed(() => !!update.value?.supported && (update.value.behind > 0 || update.value.local));
+
+export async function checkUpdate() {
+  updateChecking.value = true;
+  try {
+    update.value = await api.updateCheck();
+  } catch {
+    // Leave the last answer in place.
+  }
+  updateChecking.value = false;
+}
+
+export async function applyUpdate() {
+  if (updating.value) return;
+  if (await api.updateApply().catch(() => false)) {
+    updating.value = true;
+    showToast(t("upd.started"));
+  } else {
+    showToast(t("upd.failed"), "error");
+  }
+}
+
 export async function refreshLog() {
   log.value = await api.getLog();
 }
@@ -76,5 +103,6 @@ export async function init() {
     if (view.value === "log" || view.value === "dashboard") refreshLog();
   });
   refreshLog();
+  checkUpdate();
   ready.value = true;
 }
