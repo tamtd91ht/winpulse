@@ -194,6 +194,11 @@ const D: Record<string, [string, string]> = {
   "confirm.title": ["Kết thúc {name}?", "End {name}?"],
   "confirm.n": ["{n} tiến trình sẽ bị kết thúc.", "{n} processes will be ended."],
   "confirm.ack": ["Tôi hiểu rủi ro và vẫn muốn kết thúc", "I understand the risk and still want to end it"],
+  "confirm.shared.title": ["Nhóm này thuộc nhiều ứng dụng khác nhau", "This group belongs to several different apps"],
+  "confirm.shared.webview2": [
+    "WebView2 vẽ giao diện cho nhiều ứng dụng cùng lúc (Teams, Outlook, Widgets, các app cài thêm...). Kết thúc cả nhóm sẽ làm giao diện của TẤT CẢ các ứng dụng đó trắng hoặc sập, và việc chưa lưu trong đó có thể mất. Nếu chỉ một ứng dụng ngốn tài nguyên, hãy kết thúc chính ứng dụng đó, hoặc chỉ một tiến trình trong danh sách bên dưới.",
+    "WebView2 draws the UI of many apps at once (Teams, Outlook, Widgets, other installed apps...). Ending the whole group blanks or crashes the UI of ALL of them, and unsaved work there may be lost. If one app is the heavy one, end that app instead, or a single process from the list below.",
+  ],
   "confirm.cancel": ["Huỷ", "Cancel"],
   "confirm.irreversible": ["Không thể hoàn tác thao tác này.", "This cannot be undone."],
 

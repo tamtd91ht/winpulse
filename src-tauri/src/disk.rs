@@ -21,9 +21,44 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
 use windows_sys::Win32::UI::Shell::{
-    SHEmptyRecycleBinW, SHGetKnownFolderPath, SHQueryRecycleBinW, FOLDERID_Desktop, FOLDERID_Documents,
-    FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos, SHQUERYRBINFO,
+    SHChangeNotify, SHGetKnownFolderPath, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
+    FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos,
 };
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertSidToStringSidW(sid: *const c_void, out: *mut *mut u16) -> i32;
+}
+
+/// The signed-in user's SID as text ("S-1-5-21-..."): the name of their folder in every Recycle Bin.
+fn own_sid() -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut tok = std::mem::zeroed();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) == 0 {
+            return None;
+        }
+        // u64 storage keeps the TOKEN_USER header aligned.
+        let mut buf = [0u64; 32];
+        let mut len = 0u32;
+        let ok = GetTokenInformation(tok, TokenUser, buf.as_mut_ptr() as *mut c_void, 256, &mut len);
+        CloseHandle(tok);
+        if ok == 0 {
+            return None;
+        }
+        let user = &*(buf.as_ptr() as *const TOKEN_USER);
+        let mut text: *mut u16 = std::ptr::null_mut();
+        if ConvertSidToStringSidW(user.User.Sid as *const c_void, &mut text) == 0 || text.is_null() {
+            return None;
+        }
+        let n = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+        LocalFree(text as _);
+        sid.starts_with("S-1-").then_some(sid)
+    }
+}
 
 #[link(name = "ole32")]
 extern "system" {
@@ -930,6 +965,11 @@ impl Wipe<'_> {
 
     /// Empties `dir`. Returns true when nothing is left inside.
     fn dir(&mut self, dir: &Path) -> bool {
+        self.dir_except(dir, "")
+    }
+
+    /// Like `dir`, but an entry called `keep` directly inside `dir` is left alone.
+    fn dir_except(&mut self, dir: &Path, keep: &str) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
             self.skip();
             return false;
@@ -939,6 +979,9 @@ impl Wipe<'_> {
             // Stopped by the user: whatever is left stays where it is.
             if self.live.cancel.load(Relaxed) {
                 return false;
+            }
+            if !keep.is_empty() && e.file_name().to_string_lossy().eq_ignore_ascii_case(keep) {
+                continue;
             }
             let p = e.path();
             let Ok(md) = e.metadata() else {
@@ -1012,20 +1055,29 @@ pub fn clean_one(path: &str, ctxs: &mut HashMap<String, Ctx>, live: &CleanProgre
         return res;
     }
     match r.method {
-        "recycle" => unsafe {
-            let w = wide(&format!("{}\\", root));
-            let mut info: SHQUERYRBINFO = std::mem::zeroed();
-            info.cbSize = std::mem::size_of::<SHQUERYRBINFO>() as u32;
-            if SHQueryRecycleBinW(w.as_ptr(), &mut info) == 0 {
-                res.freed = info.i64Size.max(0) as u64;
-                res.removed = info.i64NumItems.max(0) as u64;
+        // Emptied by hand rather than through SHEmptyRecycleBinW: that call gives no
+        // progress, cannot be stopped, and has been seen to spin forever off the UI thread.
+        // Only this user's own folder in the bin is touched.
+        "recycle" => match own_sid() {
+            Some(sid) => {
+                let mut w = Wipe { min_age: None, now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0, live };
+                let bin = long.join(&sid);
+                if bin.is_dir() {
+                    w.dir_except(&bin, "desktop.ini");
+                }
+                // Tell Explorer the bin changed, so its icon and open windows catch up.
+                let shown = wide(path);
+                unsafe { SHChangeNotify(0x1000, 5, shown.as_ptr() as *const c_void, std::ptr::null()) };
+                res.freed = w.freed;
+                res.removed = w.removed;
+                res.skipped = w.skipped;
+                if live.cancel.load(Relaxed) {
+                    res.error = "cancelled";
+                } else if w.removed == 0 && w.skipped > 0 {
+                    res.error = "access_denied";
+                }
             }
-            // no confirmation, no progress UI, no sound
-            if res.removed > 0 && SHEmptyRecycleBinW(std::ptr::null_mut(), w.as_ptr(), 7) != 0 {
-                res.freed = 0;
-                res.removed = 0;
-                res.error = "failed";
-            }
+            None => res.error = "failed",
         },
         "delete" => {
             let mut w = Wipe {
@@ -1378,6 +1430,35 @@ mod clean_progress_tests {
         assert!(dir.join("a.bin").exists() && dir.join("sub").join("b.bin").exists());
         let r = clean_one(r"C:\Windows\Temp", &mut HashMap::new(), &live);
         assert_eq!(r.error, "cancelled");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod recycle_tests {
+    use super::*;
+
+    #[test]
+    fn own_sid_names_an_account() {
+        let sid = own_sid().expect("no SID");
+        assert!(sid.starts_with("S-1-5-") && sid.len() > 12, "{}", sid);
+        assert!(sid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    }
+
+    #[test]
+    fn dir_except_keeps_only_the_top_level_name() {
+        let dir = std::env::temp_dir().join(format!("winpulse-test-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("$RABC")).unwrap();
+        std::fs::write(dir.join("desktop.ini"), b"x").unwrap();
+        std::fs::write(dir.join("$IABC.txt"), [0u8; 30]).unwrap();
+        std::fs::write(dir.join("$RABC").join("desktop.ini"), [0u8; 70]).unwrap();
+        let live = CleanProgress::default();
+        let mut w = Wipe { min_age: None, now: SystemTime::now(), freed: 0, removed: 0, skipped: 0, kept: 0, live: &live };
+        w.dir_except(&dir, "desktop.ini");
+        assert_eq!((w.removed, w.freed), (2, 100));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("desktop.ini")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -35,6 +35,8 @@ interface Pending {
   pids: number[];
   risk: number;
   note: string;
+  /// Extra warning that must be acknowledged whatever the risk level.
+  warn?: string;
 }
 const pending = signal<Pending | null>(null);
 const busy = signal(false);
@@ -61,7 +63,7 @@ export function ConfirmDialog() {
   const [ack, setAck] = useState(false);
   useEffect(() => setAck(false), [p]);
   if (!p) return null;
-  const needAck = p.risk >= 3;
+  const needAck = p.risk >= 3 || !!p.warn;
   const close = () => (pending.value = null);
   return (
     <div class="overlay" onClick={close}>
@@ -71,6 +73,12 @@ export function ConfirmDialog() {
           <RiskBadge risk={p.risk} />
           <p>{p.note}</p>
         </div>
+        {p.warn && (
+          <div class="callout risk-3" role="alert">
+            <b>{t("confirm.shared.title")}</b>
+            <p>{p.warn}</p>
+          </div>
+        )}
         {p.pids.length > 1 && <p>{t("confirm.n", { n: p.pids.length })}</p>}
         <p class="muted">{t("confirm.irreversible")}</p>
         {needAck && (
@@ -169,7 +177,10 @@ export function Detail({ g }: { g?: Group }) {
   const pids = g.procs.map((p) => p.pid);
   const excluded = settings.value?.exclusions.includes(g.key) ?? false;
   const note = killNote(g);
-  const askKill = (name: string, list: number[]) => (pending.value = { name, pids: list, risk: g.risk, note });
+  // WebView2 processes of many unrelated apps land in one group: ending them all blanks every one of those apps.
+  const shared = g.name.toLowerCase() === "msedgewebview2.exe";
+  const askKill = (name: string, list: number[]) =>
+    (pending.value = { name, pids: list, risk: g.risk, note, warn: shared && list.length > 1 ? t("confirm.shared.webview2") : undefined });
   const members = [...g.procs].sort((a, b) => b.mem - a.mem);
 
   return (
