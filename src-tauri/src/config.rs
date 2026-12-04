@@ -78,6 +78,8 @@ pub struct Settings {
     pub media_engine: String,
     /// mp3 | m4a | flac
     pub media_audio: String,
+    /// What happens to an original once its smaller copy is made: ask | keep | recycle
+    pub media_originals: String,
     /// "Compress with WinPulse" on the Explorer right-click menu.
     pub shell_menu: bool,
 }
@@ -104,6 +106,7 @@ impl Default for Settings {
             media_vcodec: "h264".into(),
             media_engine: "eco".into(),
             media_audio: "mp3".into(),
+            media_originals: "ask".into(),
             shell_menu: false,
         }
     }

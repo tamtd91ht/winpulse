@@ -85,6 +85,8 @@ pub struct MediaState {
     running: AtomicBool,
     paused: AtomicBool,
     cancel: AtomicBool,
+    /// This run sends each original to the Recycle Bin as soon as its smaller copy is safely on disk.
+    recycle: AtomicBool,
     child: Mutex<Option<std::process::Child>>,
     ff: Mutex<Ffmpeg>,
     ff_busy: AtomicBool,
@@ -830,6 +832,12 @@ fn av(state: &MediaState, ffmpeg: Option<&Path>, job: &Job, o: &Opts, on_pct: &d
     settle(src, &tmp, out_ext, o.vi, job.size, note)
 }
 
+/// Sends an original to the Recycle Bin, but only while its smaller copy is on disk at the size it was written.
+fn recycle_original(path: &str, out: &str, out_size: u64) -> bool {
+    let intact = out_size > 0 && std::fs::metadata(out).map(|m| m.len() == out_size).unwrap_or(false);
+    intact && Path::new(path).is_file() && crate::junk::recycle(path)
+}
+
 fn run_all(app: &AppHandle, state: &MediaState, shared: &Shared) {
     let o = {
         let s = shared.settings.lock().unwrap();
@@ -871,6 +879,8 @@ fn run_all(app: &AppHandle, state: &MediaState, shared: &Shared) {
         } else {
             av(state, ffmpeg.as_deref(), &job, &o, &on_pct)
         };
+        // Asked for at the start of this run: the original goes once its copy is verified and in place.
+        let recycled = r.status == "done" && state.recycle.load(Relaxed) && recycle_original(&job.path, &r.out, r.out_size);
         let mut jobs = state.jobs.lock().unwrap();
         // The list may have been edited while this one was running.
         if let Some(j) = jobs.get_mut(index).filter(|j| j.path == job.path) {
@@ -880,6 +890,7 @@ fn run_all(app: &AppHandle, state: &MediaState, shared: &Shared) {
             j.out = r.out;
             j.out_size = r.out_size;
             j.note = r.note;
+            j.recycled = recycled;
             if r.status == "done" {
                 saved += job.size.saturating_sub(j.out_size);
                 done += 1;
@@ -949,10 +960,11 @@ pub fn media_remove(path: Option<String>, app: AppHandle, state: State<'_, Media
 }
 
 #[tauri::command]
-pub fn media_start(app: AppHandle, state: State<'_, Media>, shared: State<'_, SharedState>) -> Result<(), String> {
+pub fn media_start(recycle: bool, app: AppHandle, state: State<'_, Media>, shared: State<'_, SharedState>) -> Result<(), String> {
     if state.running.swap(true, Relaxed) {
         return Err("busy".into());
     }
+    state.recycle.store(recycle, Relaxed);
     state.cancel.store(false, Relaxed);
     // Whatever failed or was skipped last time gets another go with the current settings.
     for j in state.jobs.lock().unwrap().iter_mut().filter(|j| matches!(j.status, "skip" | "fail" | "stop")) {
@@ -1012,8 +1024,7 @@ pub fn media_recycle(app: AppHandle, state: State<'_, Media>) -> usize {
         state.jobs.lock().unwrap().iter().filter(|j| j.status == "done" && !j.recycled).map(|j| (j.path.clone(), j.out.clone(), j.out_size)).collect();
     let mut n = 0;
     for (path, out, out_size) in todo {
-        let intact = out_size > 0 && std::fs::metadata(&out).map(|m| m.len() == out_size).unwrap_or(false);
-        if intact && Path::new(&path).is_file() && crate::junk::recycle(&path) {
+        if recycle_original(&path, &out, out_size) {
             if let Some(j) = state.jobs.lock().unwrap().iter_mut().find(|j| j.path == path) {
                 j.recycled = true;
             }

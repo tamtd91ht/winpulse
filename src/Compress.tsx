@@ -9,6 +9,13 @@ import { Icon } from "./ui";
 const state = signal<MediaView | null>(null);
 const dragging = signal(false);
 const confirming = signal(false);
+/** Asking what to do with the originals before a run starts. */
+const asking = signal(false);
+
+function start(recycle: boolean) {
+  asking.value = false;
+  api.mediaStart(recycle).catch((e) => showToast(String(e), "error"));
+}
 
 async function refresh() {
   const s = await api.mediaState();
@@ -191,6 +198,32 @@ function Confirm({ n, size }: { n: number; size: number }) {
   );
 }
 
+/** Shown when a run is submitted: keep the originals, or bin each one once its copy is done? */
+function AskOriginals({ n }: { n: number }) {
+  if (!asking.value) return null;
+  const close = () => (asking.value = false);
+  return (
+    <div class="overlay" onClick={close}>
+      <div class="dialog" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <h2>{t("cp.ask.title")}</h2>
+        <p>{t("cp.ask.note", { n: fmtNum(n) })}</p>
+        <p class="muted small">{t("cp.ask.later")}</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" onClick={close}>
+            {t("confirm.cancel")}
+          </button>
+          <button type="button" class="btn danger" onClick={() => start(true)}>
+            <Icon name="trash" size={13} /> {t("cp.ask.recycle")}
+          </button>
+          <button type="button" class="btn primary" onClick={() => start(false)} autoFocus>
+            {t("cp.ask.keep")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Compress() {
   useEffect(() => {
     wireCompress();
@@ -276,6 +309,17 @@ export function Compress() {
             ]}
             onPick={(v) => set((x) => (x.media_audio = v))}
           />
+          <Choice
+            label={t("cp.orig")}
+            value={cfg.media_originals as "ask" | "keep" | "recycle"}
+            disabled={!idle}
+            options={[
+              ["ask", t("cp.orig.ask"), t("cp.orig.ask.d")],
+              ["keep", t("cp.orig.keep"), t("cp.orig.keep.d")],
+              ["recycle", t("cp.orig.recycle"), t("cp.orig.recycle.d")],
+            ]}
+            onPick={(v) => set((x) => (x.media_originals = v))}
+          />
         </div>
         <div class="muted small">
           {t("cp.level." + cfg.media_level + ".d")} {cfg.media_vcodec === "hevc" && t("cp.vcodec.hevc.d")} {t("cp.engine." + cfg.media_engine + ".d")}
@@ -348,7 +392,7 @@ export function Compress() {
                   class="btn primary"
                   disabled={waiting + retry === 0}
                   title={blocked ? t("cp.ff.missing") : undefined}
-                  onClick={() => api.mediaStart().catch((e) => showToast(String(e), "error"))}
+                  onClick={() => (cfg.media_originals === "ask" ? (asking.value = true) : start(cfg.media_originals === "recycle"))}
                 >
                   <Icon name="bolt" size={13} /> {t(waiting > 0 ? "cp.start" : retry > 0 ? "cp.retry" : "cp.start0", { n: fmtNum(waiting || retry) })}
                 </button>
@@ -358,6 +402,7 @@ export function Compress() {
         </div>
       </div>
       {dragging.value && <div class="drop-veil">{t("cp.dropHere")}</div>}
+      <AskOriginals n={waiting || retry} />
       <Confirm n={originals.length} size={originals.reduce((a, j) => a + j.size, 0)} />
     </div>
   );

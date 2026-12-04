@@ -85,6 +85,7 @@ export interface Settings {
   media_vcodec: string;
   media_engine: string;
   media_audio: string;
+  media_originals: string;
   shell_menu: boolean;
 }
 
@@ -361,7 +362,7 @@ export const api = {
   mediaPick: () => invoke<number>("media_pick"),
   mediaAdd: (paths: string[]) => invoke<number>("media_add", { paths }),
   mediaRemove: (path: string | null) => invoke<void>("media_remove", { path }),
-  mediaStart: () => invoke<void>("media_start"),
+  mediaStart: (recycle: boolean) => invoke<void>("media_start", { recycle }),
   mediaPause: (on: boolean) => invoke<void>("media_pause", { on }),
   mediaCancel: () => invoke<void>("media_cancel"),
   mediaRecycle: () => invoke<number>("media_recycle"),

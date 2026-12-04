@@ -73,7 +73,7 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 
 ### Nén tệp (ảnh, video, âm thanh)
 
-- Bản nén luôn là **tệp mới** cạnh tệp gốc (tên thêm `(nén)`), không bao giờ ghi đè. Tệp gốc chỉ vào Thùng rác khi bạn bấm và xác nhận, và chỉ khi bản nén còn nguyên trên đĩa.
+- Bản nén luôn là **tệp mới** cạnh tệp gốc (tên thêm `(nén)`), không bao giờ ghi đè. Khi bấm nén, ứng dụng hỏi có xoá tệp gốc sau khi nén không (mục "Tệp gốc" cho phép đặt sẵn: hỏi mỗi lần, giữ lại, hoặc xoá sau khi nén). Tệp gốc chỉ vào Thùng rác khi bạn chọn như vậy, và chỉ khi bản nén còn nguyên trên đĩa; tệp bị bỏ qua hoặc lỗi thì giữ nguyên.
 - Tệp được ghi ra tên tạm trước; video/âm thanh phải đủ thời lượng so với gốc mới được giữ. Kết quả không nhỏ hơn đáng kể (dưới 10%) sẽ bị huỷ thay vì để lại một bản kém hơn.
 - Ảnh dùng bộ mã hoá có sẵn của Windows (WIC), giữ EXIF. Ảnh trong suốt, ảnh chụp màn hình/đồ hoạ PNG, HEIC/WebP và tệp đã nén kỹ sẽ được bỏ qua kèm lý do.
 - Video và âm thanh cần FFmpeg. Ứng dụng không kèm sẵn: chỉ tải khi bạn bấm (từ gyan.dev, kiểm tra SHA-256), giữ lại một tệp `ffmpeg.exe` và gỡ được bất cứ lúc nào. FFmpeg có sẵn trong `PATH` sẽ được dùng thay.
