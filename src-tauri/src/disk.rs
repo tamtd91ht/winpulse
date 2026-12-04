@@ -818,6 +818,11 @@ fn summarize(nodes: &[Node], drive: Drive, target: &str, p: &Progress, elapsed_m
 
 /// Turns user input into a scan target: "C:" for a drive, or an existing folder
 /// on a fixed drive, at any depth, without a trailing separator. Links are refused.
+/// Puts the calling thread below normal priority, for work nobody is waiting on.
+pub fn low_priority() {
+    unsafe { SetThreadPriority(GetCurrentThread(), -1) };
+}
+
 pub fn normalize(input: &str) -> Option<String> {
     let t = input.trim().replace('/', "\\");
     let t = t.trim_end_matches('\\');

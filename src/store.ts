@@ -12,7 +12,7 @@ export const appVersion = signal("");
 export const kb = new Map<string, KbItem>();
 export const log = signal<LogEntry[]>([]);
 
-export type View = "dashboard" | "disk" | "automation" | "log" | "settings";
+export type View = "dashboard" | "disk" | "assistant" | "automation" | "log" | "settings";
 export const view = signal<View>("dashboard");
 export const selectedKey = signal<string | null>(null);
 export const toast = signal<{ text: string; kind: "ok" | "error" } | null>(null);

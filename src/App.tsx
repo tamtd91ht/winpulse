@@ -1,6 +1,7 @@
 import { health } from "./analysis";
 import { api } from "./api";
 import { Dashboard } from "./Dashboard";
+import { Assistant } from "./Assistant";
 import { ConfirmDialog } from "./Detail";
 import { Disk } from "./Disk";
 import { t } from "./i18n";
@@ -16,7 +17,7 @@ function Header() {
   const s = settings.value!;
   const sys = snapshot.value?.sys;
   const h = sys ? health(sys) : 0;
-  const tabs: View[] = ["dashboard", "disk", "automation", "log", "settings"];
+  const tabs: View[] = ["dashboard", "disk", "assistant", "automation", "log", "settings"];
   return (
     <header class="topbar">
       <div class="brand">
@@ -79,6 +80,7 @@ export function App() {
       <main>
         {view.value === "dashboard" && <Dashboard />}
         {view.value === "disk" && <Disk />}
+        {view.value === "assistant" && <Assistant />}
         {view.value === "automation" && <Automation />}
         {view.value === "log" && <LogView />}
         {view.value === "settings" && <SettingsView />}

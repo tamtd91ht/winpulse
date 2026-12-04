@@ -77,6 +77,64 @@ export interface Settings {
   rules: Rule[];
   exclusions: string[];
   tray_hint_shown: boolean;
+  ai_folders: string[];
+  ai_images: boolean;
+  ai_read: boolean;
+  ai_model: string;
+}
+
+export interface JunkItem {
+  id: number;
+  path: string;
+  name: string;
+  size: number;
+  mtime: number;
+  w: number;
+  h: number;
+  image: boolean;
+  blank: number;
+  keep: boolean;
+}
+
+export interface JunkGroup {
+  kind: "dup" | "similar" | "blank" | "broken" | "empty";
+  items: JunkItem[];
+  reclaim: number;
+}
+
+export interface JunkSummary {
+  root: string;
+  files: number;
+  images: number;
+  bytes: number;
+  elapsed_ms: number;
+  truncated: boolean;
+  groups: JunkGroup[];
+}
+
+export interface Proposal {
+  id: number;
+  action: "delete" | "move" | "keep";
+  reason: string;
+  to: string;
+  item: JunkItem;
+}
+
+export interface AiDone {
+  ok: boolean;
+  cancelled: boolean;
+  error: string;
+  summary: string;
+  proposals: Proposal[];
+  looked: number;
+  unseen: number;
+}
+
+export interface ApplyResult {
+  id: number;
+  ok: boolean;
+  size: number;
+  error: string;
 }
 
 export interface HistPoint {
@@ -243,6 +301,18 @@ export const api = {
   diskClean: (paths: string[]) => invoke<void>("disk_clean", { paths }),
   diskCleanCancel: () => invoke<void>("disk_clean_cancel"),
   diskReveal: (path: string) => invoke<boolean>("disk_reveal", { path }),
+  junkGrant: () => invoke<string | null>("junk_grant"),
+  junkRevoke: (path: string) => invoke<string[]>("junk_revoke", { path }),
+  junkPickDest: () => invoke<string | null>("junk_pick_dest"),
+  junkScan: (path: string) => invoke<void>("junk_scan", { path }),
+  junkCancel: () => invoke<void>("junk_cancel"),
+  junkSummary: () => invoke<JunkSummary | null>("junk_summary"),
+  junkThumb: (id: number, max: number) => invoke<ArrayBuffer>("junk_thumb", { id, max }),
+  junkApply: (items: { id: number; to: string | null }[], action: "recycle" | "move", dest: string | null) =>
+    invoke<ApplyResult[]>("junk_apply", { items, action, dest }),
+  aiStatus: () => invoke<{ found: boolean; version: string }>("ai_status"),
+  aiRun: (wish: string) => invoke<void>("ai_run", { wish }),
+  aiCancel: () => invoke<void>("ai_cancel"),
 };
 
 // Flags mirrored from src-tauri/src/risk.rs

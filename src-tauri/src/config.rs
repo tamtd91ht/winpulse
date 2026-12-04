@@ -62,6 +62,14 @@ pub struct Settings {
     /// Process names background rules must never touch.
     pub exclusions: Vec<String>,
     pub tray_hint_shown: bool,
+    /// Folders the clean-up assistant was let into.
+    pub ai_folders: Vec<String>,
+    /// Show the assistant small previews of images.
+    pub ai_images: bool,
+    /// Let the assistant open documents in a granted folder.
+    pub ai_read: bool,
+    /// Model passed to Claude Code; empty uses its own default.
+    pub ai_model: String,
 }
 
 impl Default for Settings {
@@ -78,6 +86,10 @@ impl Default for Settings {
             rules: default_rules(),
             exclusions: Vec::new(),
             tray_hint_shown: false,
+            ai_folders: Vec::new(),
+            ai_images: true,
+            ai_read: false,
+            ai_model: "sonnet".into(),
         }
     }
 }

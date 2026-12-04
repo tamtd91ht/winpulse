@@ -58,3 +58,12 @@ pnpm desktop:uninstall  # gỡ, giữ lại cấu hình
 - Tệp tạm chỉ xoá khi cũ hơn 24 giờ; tệp đang bị khoá được bỏ qua.
 - Luật cho thư mục project (`node_modules`, `target`) không áp dụng bên trong Windows, Program Files, ProgramData, AppData hay thư mục bắt đầu bằng dấu chấm.
 - Nhóm "chuyển được" và "thu nhỏ được" hiện chỉ có hướng dẫn và lệnh; ứng dụng chưa tự thực hiện.
+
+### Trợ lý AI (dọn tệp rác trong thư mục của bạn)
+
+- Chỉ đọc trong các thư mục đã được cấp quyền qua hộp chọn thư mục. Ổ đĩa gốc, `Windows`, `Program Files`, `ProgramData` và `AppData` không cấp quyền được.
+- Bước quét chạy hoàn toàn trên máy, không cần AI: tệp trùng hoàn toàn, ảnh gần giống nhau, ảnh đen/trắng/một màu, ảnh hỏng, tệp rỗng. Ảnh được giải mã bằng bộ giải mã có sẵn của Windows (WIC).
+- Claude là tuỳ chọn và chạy qua **Claude Code đã cài trên máy** (`claude -p`), dùng đăng nhập sẵn có của nó. Ứng dụng không lưu khoá API hay token nào. Claude chỉ được cấp công cụ đọc (Read, Glob, Grep).
+- Claude nhận danh sách tệp (tên, kích thước, ngày) và, nếu bật, ảnh thu nhỏ 512px. Mở nội dung tài liệu là một tuỳ chọn riêng, mặc định tắt.
+- Claude chỉ đề xuất (xoá, chuyển, giữ) kèm lý do. Mọi thao tác do bạn tick và xác nhận, và phần lõi kiểm tra lại từng tệp: phải nằm trong thư mục đã quét, không đổi từ lúc quét, và mỗi nhóm tệp trùng/ảnh giống nhau luôn còn ít nhất một bản.
+- Xoá nghĩa là đưa vào Thùng rác của Windows, khôi phục được. Chuyển tệp không bao giờ ghi đè: tên trùng sẽ được đánh số.

@@ -5,6 +5,7 @@ mod config;
 mod disk;
 mod engine;
 mod gpu;
+mod junk;
 mod procinfo;
 mod risk;
 mod sampler;
@@ -363,6 +364,8 @@ fn save_settings(mut settings: Settings, app: AppHandle, state: State<'_, Shared
     let autostart_changed = {
         let mut cur = state.settings.lock().unwrap();
         let changed = cur.autostart != settings.autostart;
+        // Folder grants only change through the folder picker, never through a settings save.
+        settings.ai_folders = cur.ai_folders.clone();
         *cur = settings.clone();
         changed
     };
@@ -723,6 +726,17 @@ fn main() {
             disk_children,
             disk_clean,
             disk_clean_cancel,
+            junk::junk_grant,
+            junk::junk_revoke,
+            junk::junk_pick_dest,
+            junk::junk_scan,
+            junk::junk_cancel,
+            junk::junk_summary,
+            junk::junk_thumb,
+            junk::junk_apply,
+            junk::ai_status,
+            junk::ai_run,
+            junk::ai_cancel,
             disk_reveal
         ])
         .on_window_event(|window, event| {
@@ -736,6 +750,9 @@ fn main() {
                     if let Some(p) = d.clean.lock().unwrap().as_ref() {
                         p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
+                }
+                if let Some(j) = window.app_handle().try_state::<Arc<junk::JunkState>>() {
+                    j.release();
                 }
                 // Hand the pages the UI session touched back to Windows.
                 unsafe {
@@ -783,6 +800,7 @@ fn main() {
             });
             app.manage(shared.clone());
             app.manage(DiskState::default());
+            app.manage(Arc::new(junk::JunkState::default()));
 
             let menu = build_menu(&handle, &settings)?;
             let mut tray = TrayIconBuilder::with_id("tray")
