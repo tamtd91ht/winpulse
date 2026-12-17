@@ -13,6 +13,7 @@ mod procinfo;
 mod risk;
 mod sampler;
 mod update;
+mod widget;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -39,6 +40,10 @@ fn show_main(app: &AppHandle) {
     // Window creation must not run on the event-loop thread on Windows.
     std::thread::spawn(move || {
         if let Some(w) = app.get_webview_window("main") {
+            // "Open dashboard" means the full window, not the widget.
+            if app.try_state::<widget::Widget>().is_some_and(|w| w.active()) {
+                widget::switch(&app, false);
+            }
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
@@ -827,11 +832,16 @@ fn main() {
             media::shell_menu_set,
             disk_reveal,
             update::update_check,
-            update::update_apply
+            update::update_apply,
+            widget::compact_set,
+            widget::compact_state
         ])
         .on_window_event(|window, event| {
             // Closing the window drops the scan result and stops a running scan or clean.
             if let tauri::WindowEvent::Destroyed = event {
+                if let Some(w) = window.app_handle().try_state::<widget::Widget>() {
+                    w.forget();
+                }
                 if let Some(d) = window.app_handle().try_state::<DiskState>() {
                     *d.scan.lock().unwrap() = None;
                     *d.delete.lock().unwrap() = None;
@@ -899,6 +909,7 @@ fn main() {
             });
             app.manage(shared.clone());
             app.manage(DiskState::default());
+            app.manage(widget::Widget::default());
             app.manage(Arc::new(junk::JunkState::default()));
             app.manage(Arc::new(media::MediaState::default()));
             app.manage(Arc::new(chat::ChatState::default()));

@@ -23,6 +23,8 @@ const ICONS: Record<string, string> = {
   file: "M4 1.5h5l3 3v10H4v-13Zm5 0v3h3",
   copy: "M5.5 5.5h8v8h-8v-8Zm-3 5v-8h8",
   refresh: "M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3",
+  shrink: "M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5L14 2M6.5 9.5L2 14",
+  expand: "M10 2h4v4M6 14H2v-4M14 2L9.5 6.5M2 14l4.5-4.5",
 };
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {

@@ -2318,3 +2318,144 @@ table.tree tr.gone .num {
 .del-input.wrong {
   border-color: var(--critical);
 }
+
+/* ---------- compact widget ---------- */
+.btn.small.btn-icon {
+  padding: 4px 7px;
+}
+html.compact,
+html.compact body {
+  background: var(--page);
+}
+.widget {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--border);
+  cursor: grab;
+  transition: box-shadow 0.3s;
+}
+.widget:active {
+  cursor: grabbing;
+}
+.widget.health-3 {
+  box-shadow: inset 0 0 0 2px var(--critical);
+}
+.whead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  flex: none;
+}
+.whead .pill {
+  padding: 1px 8px;
+  font-size: 11px;
+}
+.wbrand {
+  flex: 1;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.wbtn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-2);
+  cursor: default;
+}
+.wbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.wgrid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 6px;
+}
+.wcell {
+  --sev: var(--good);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--sev);
+  background: var(--surface);
+  transition: background 0.3s, border-color 0.3s;
+}
+.wcell.sev-warn {
+  --sev: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+}
+.wcell.sev-crit {
+  --sev: var(--critical);
+  background: color-mix(in srgb, var(--critical) 16%, var(--surface));
+  animation: wpulse 1.4s ease-in-out infinite;
+}
+@keyframes wpulse {
+  50% {
+    background: color-mix(in srgb, var(--critical) 30%, var(--surface));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wcell.sev-crit {
+    animation: none;
+  }
+}
+.wcell-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+.wcell-label {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.wcell-value {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wcell.sev-warn .wcell-value {
+  color: color-mix(in srgb, var(--warning) 70%, var(--text));
+}
+.wcell.sev-crit .wcell-value {
+  color: var(--critical);
+}
+.wbar {
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sev) 22%, var(--surface-2));
+  overflow: hidden;
+}
+.wbar i {
+  display: block;
+  height: 100%;
+  background: var(--sev);
+  transition: width 0.4s;
+}
+.wcell-sub {
+  font-size: 10.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

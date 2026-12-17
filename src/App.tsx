@@ -8,8 +8,9 @@ import { Disk } from "./Disk";
 import { Dock } from "./Dock";
 import { t } from "./i18n";
 import { Automation, LogView, SettingsView } from "./Pages";
-import { applyUpdate, elevated, ready, refreshLog, settings, snapshot, toast, update, updateReady, updateSettings, updating, view, type View } from "./store";
+import { applyUpdate, compact, elevated, ready, refreshLog, settings, snapshot, toast, update, updateReady, setCompact, updateSettings, updating, view, type View } from "./store";
 import { Icon, StatusGlyph, Toggle } from "./ui";
+import { Widget } from "./Widget";
 
 const HEALTH = ["health.ok", "health.busy", "health.high", "health.critical"];
 // health level -> status glyph level (good, warning, serious, critical)
@@ -75,6 +76,9 @@ function Header() {
           <Icon name="shield" size={13} /> {t("admin.off")}
         </button>
       )}
+      <button type="button" class="btn small btn-icon" title={t("widget.btn")} aria-label={t("widget.btn")} onClick={() => setCompact(true)}>
+        <Icon name="shrink" size={14} />
+      </button>
     </header>
   );
 }
@@ -88,6 +92,8 @@ export function App() {
       </>
     );
   }
+  document.documentElement.classList.toggle("compact", compact.value);
+  if (compact.value) return <Widget />;
   return (
     <>
       <Header />

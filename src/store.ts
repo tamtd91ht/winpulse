@@ -16,6 +16,16 @@ export const log = signal<LogEntry[]>([]);
 export type View = "dashboard" | "disk" | "assistant" | "compress" | "automation" | "log" | "settings";
 export const view = signal<View>("dashboard");
 export const selectedKey = signal<string | null>(null);
+/** The window is shrunk to the small always-on-top widget. */
+export const compact = signal(false);
+
+export async function setCompact(on: boolean) {
+  try {
+    compact.value = await api.compactSet(on);
+  } catch (e) {
+    showToast(String(e), "error");
+  }
+}
 export const toast = signal<{ text: string; kind: "ok" | "error" } | null>(null);
 
 export const lang = computed(() => settings.value?.language ?? "vi");
@@ -98,6 +108,8 @@ export async function init() {
     const mem = s.sys.mem_total ? (s.sys.mem_used / s.sys.mem_total) * 100 : 0;
     history.value = [...history.value.filter((p) => p.t >= cutoff), { t: s.sys.t, cpu: s.sys.cpu, mem, gpu: s.sys.gpu }];
   });
+  await listen<boolean>("compact", (e) => (compact.value = e.payload));
+  compact.value = await api.compactState().catch(() => false);
   await listen<Settings>("settings-changed", (e) => (settings.value = e.payload));
   await listen("log-changed", () => {
     if (view.value === "log" || view.value === "dashboard") refreshLog();
