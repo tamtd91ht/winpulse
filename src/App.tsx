@@ -76,6 +76,9 @@ function Header() {
           <Icon name="shield" size={13} /> {t("admin.off")}
         </button>
       )}
+      <button type="button" class="btn small btn-icon" title={t("widget.hide")} aria-label={t("widget.hide")} onClick={() => api.hide()}>
+        <Icon name="tray" size={14} />
+      </button>
       <button type="button" class="btn small btn-icon" title={t("widget.btn")} aria-label={t("widget.btn")} onClick={() => setCompact(true)}>
         <Icon name="shrink" size={14} />
       </button>

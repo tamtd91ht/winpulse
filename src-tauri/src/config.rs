@@ -62,6 +62,8 @@ pub struct Settings {
     /// Process names background rules must never touch.
     pub exclusions: Vec<String>,
     pub tray_hint_shown: bool,
+    /// The "hidden in the tray" note was shown once after hiding the window.
+    pub hide_hint_shown: bool,
     /// Folders the clean-up assistant was let into.
     pub ai_folders: Vec<String>,
     /// Show the assistant small previews of images.
@@ -98,6 +100,7 @@ impl Default for Settings {
             rules: default_rules(),
             exclusions: Vec::new(),
             tray_hint_shown: false,
+            hide_hint_shown: false,
             ai_folders: Vec::new(),
             ai_images: true,
             ai_read: false,

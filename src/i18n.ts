@@ -287,6 +287,7 @@ const D: Record<string, [string, string]> = {
   "tile.uptime": ["Máy đã chạy {v}", "Uptime {v}"],
   "widget.btn": ["Thu gọn thành widget nhỏ, luôn nổi trên cùng, kéo thả đi đâu cũng được", "Shrink to a small always-on-top widget you can drag anywhere"],
   "widget.expand": ["Mở lại cửa sổ đầy đủ (hoặc nháy đúp vào widget)", "Back to the full window (or double-click the widget)"],
+  "widget.hide": ["Ẩn vào khay hệ thống (cạnh đồng hồ, như UniKey). Nhấp biểu tượng ở đó để hiện lại", "Hide in the system tray (next to the clock). Click its icon there to bring it back"],
   "widget.drag": ["Kéo để di chuyển · nháy đúp để mở rộng", "Drag to move · double-click to expand"],
   "widget.disk": ["Ổ {d}", "Disk {d}"],
   "widget.free": ["còn {v}", "{v} free"],

@@ -102,6 +102,8 @@ fn enter(win: &WebviewWindow, state: &Widget, dir: &Path) -> tauri::Result<()> {
     }
     win.set_position(at)?;
     win.set_always_on_top(true)?;
+    // Like a tray utility: the widget is not a taskbar button.
+    win.set_skip_taskbar(true)?;
     Ok(())
 }
 
@@ -117,6 +119,7 @@ fn leave(app: &AppHandle, win: &WebviewWindow, state: &Widget, dir: &Path) -> ta
         .first()
         .and_then(|c| Some(LogicalSize::new(c.min_width?, c.min_height?)));
     win.set_always_on_top(false)?;
+    win.set_skip_taskbar(false)?;
     win.set_decorations(true)?;
     win.set_maximizable(true)?;
     win.set_min_size(min.map(Size::Logical))?;

@@ -77,6 +77,7 @@ export interface Settings {
   rules: Rule[];
   exclusions: string[];
   tray_hint_shown: boolean;
+  hide_hint_shown: boolean;
   ai_folders: string[];
   ai_images: boolean;
   ai_read: boolean;
@@ -342,6 +343,7 @@ export const api = {
   clearLog: () => invoke<void>("clear_log"),
   relaunchAdmin: () => invoke<boolean>("relaunch_admin"),
   quit: () => invoke<void>("quit_app"),
+  hide: () => invoke<void>("hide_main"),
   updateCheck: () => invoke<UpdateInfo>("update_check"),
   updateApply: () => invoke<boolean>("update_apply"),
   compactSet: (on: boolean) => invoke<boolean>("compact_set", { on }),

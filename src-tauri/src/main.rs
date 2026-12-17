@@ -35,22 +35,39 @@ type SharedState = Arc<Shared>;
 
 // ---------------------------------------------------------------- window / tray
 
-fn show_main(app: &AppHandle) {
+/// How the window comes back.
+#[derive(Clone, Copy, PartialEq)]
+enum Show {
+    /// As it was: the widget if it was hidden as the widget.
+    Keep,
+    /// The full dashboard.
+    Full,
+    /// The compact widget.
+    Widget,
+}
+
+fn show_main(app: &AppHandle, how: Show) {
     let app = app.clone();
     // Window creation must not run on the event-loop thread on Windows.
     std::thread::spawn(move || {
-        if let Some(w) = app.get_webview_window("main") {
-            // "Open dashboard" means the full window, not the widget.
-            if app.try_state::<widget::Widget>().is_some_and(|w| w.active()) {
-                widget::switch(&app, false);
+        let w = match app.get_webview_window("main") {
+            Some(w) => Some(w),
+            None => app
+                .config()
+                .app
+                .windows
+                .first()
+                .and_then(|cfg| WebviewWindowBuilder::from_config(&app, cfg).ok())
+                .and_then(|b| b.build().ok()),
+        };
+        if let Some(w) = w {
+            let active = app.try_state::<widget::Widget>().is_some_and(|w| w.active());
+            if (how == Show::Full && active) || (how == Show::Widget && !active) {
+                widget::switch(&app, how == Show::Widget);
             }
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
-        } else if let Some(cfg) = app.config().app.windows.first() {
-            if let Ok(b) = WebviewWindowBuilder::from_config(&app, cfg) {
-                let _ = b.build();
-            }
         }
         if let Some(s) = app.try_state::<SharedState>() {
             s.wake();
@@ -61,6 +78,7 @@ fn show_main(app: &AppHandle) {
 fn build_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<tauri::Wry>> {
     let vi = s.language == "vi";
     let open = MenuItem::with_id(app, "open", if vi { "Mở bảng điều khiển" } else { "Open dashboard" }, true, None::<&str>)?;
+    let widget = MenuItem::with_id(app, "widget", if vi { "Hiện widget thu gọn" } else { "Show compact widget" }, true, None::<&str>)?;
     let auto = CheckMenuItem::with_id(
         app,
         "auto",
@@ -70,7 +88,7 @@ fn build_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<tauri::Wry>> 
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(app, "quit", if vi { "Thoát" } else { "Quit" }, true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &auto, &PredefinedMenuItem::separator(app)?, &quit])
+    Menu::with_items(app, &[&open, &widget, &auto, &PredefinedMenuItem::separator(app)?, &quit])
 }
 
 fn refresh_tray(app: &AppHandle, s: &Settings) {
@@ -680,6 +698,34 @@ fn relaunch_admin(app: AppHandle) -> bool {
     }
 }
 
+/// Tucks the window away into the tray, like closing it, but keeps it (and the widget) ready.
+#[tauri::command]
+fn hide_main(app: AppHandle, state: State<'_, SharedState>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    let hint = {
+        let mut s = state.settings.lock().unwrap();
+        let first = !s.hide_hint_shown;
+        s.hide_hint_shown = true;
+        first.then(|| (s.language == "vi", s.clone()))
+    };
+    if let Some((vi, s)) = hint {
+        state.save_settings();
+        let _ = app.emit("settings-changed", &s);
+        notify(
+            &app,
+            "WinPulse",
+            if vi {
+                "WinPulse đã ẩn vào khay hệ thống (mũi tên ^ cạnh đồng hồ). Nhấp vào biểu tượng để hiện lại."
+            } else {
+                "WinPulse is hidden in the system tray (the ^ arrow next to the clock). Click its icon to bring it back."
+            },
+        );
+    }
+    state.wake();
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
@@ -751,7 +797,7 @@ fn listen_for_wake(app: AppHandle) {
             return;
         }
         while WaitForSingleObject(h, u32::MAX) == 0 {
-            show_main(&app);
+            show_main(&app, Show::Keep);
             // A launch from the Explorer menu leaves its file here; give its siblings a moment.
             std::thread::sleep(Duration::from_millis(200));
             media::inbox_drain(&app);
@@ -776,7 +822,7 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app, Show::Keep)))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
@@ -792,6 +838,7 @@ fn main() {
             clear_log,
             relaunch_admin,
             quit_app,
+            hide_main,
             disk_drives,
             disk_scan,
             disk_pick,
@@ -920,7 +967,8 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => show_main(app),
+                    "open" => show_main(app, Show::Full),
+                    "widget" => show_main(app, Show::Widget),
                     "quit" => app.exit(0),
                     "auto" => {
                         let state = app.state::<SharedState>();
@@ -938,7 +986,7 @@ fn main() {
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                        show_main(tray.app_handle());
+                        show_main(tray.app_handle(), Show::Keep);
                     }
                 });
             if let Some(icon) = app.default_window_icon() {
@@ -954,7 +1002,7 @@ fn main() {
             listen_for_wake(handle.clone());
             media::inbox_drain(&handle);
             if !background {
-                show_main(&handle);
+                show_main(&handle, Show::Keep);
             }
             Ok(())
         })
