@@ -2320,6 +2320,8 @@ table.tree tr.gone .num {
 }
 
 /* ---------- compact widget ---------- */
+/* The widget can be resized from every edge and corner, from a bare row of
+   numbers up to a large panel: layout and type follow its size. */
 .btn.small.btn-icon {
   padding: 4px 7px;
 }
@@ -2328,14 +2330,15 @@ html.compact body {
   background: var(--page);
 }
 .widget {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px 8px;
+  gap: 4px;
+  padding: 4px 6px 6px;
   border: 1px solid var(--border);
   cursor: grab;
-  transition: box-shadow 0.3s;
+  container: widget / size;
 }
 .widget:active {
   cursor: grabbing;
@@ -2346,28 +2349,35 @@ html.compact body {
 .whead {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 22px;
+  gap: 6px;
+  height: 18px;
   flex: none;
 }
 .whead .pill {
-  padding: 1px 8px;
-  font-size: 11px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  gap: 4px;
+}
+.whead .glyph {
+  width: 11px;
+  height: 11px;
 }
 .wbrand {
   flex: 1;
   text-align: right;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
 }
 .wbtn {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: none;
   color: var(--text-2);
   cursor: default;
@@ -2382,21 +2392,63 @@ html.compact body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
-  gap: 6px;
+  gap: 4px;
+}
+/* A long strip: one row. A tall column: one column. */
+@container widget (min-aspect-ratio: 13/5) {
+  .wgrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: 1fr;
+  }
+}
+@container widget (max-aspect-ratio: 3/5) {
+  .wgrid {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+}
+/* Too short for a header: the expand button floats in the corner on hover. */
+@container widget (max-height: 110px) {
+  .whead {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    z-index: 2;
+    height: auto;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .whead .pill,
+  .whead .wbrand {
+    display: none;
+  }
+  .wbtn {
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .widget:hover .whead {
+    opacity: 1;
+  }
+  .widget {
+    padding: 4px;
+  }
 }
 .wcell {
   --sev: var(--good);
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 5px 8px;
-  border-radius: 7px;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--sev);
   background: var(--surface);
+  overflow: hidden;
   transition: background 0.3s, border-color 0.3s;
+  container: wcell / size;
 }
 .wcell.sev-warn {
   --sev: var(--warning);
@@ -2421,18 +2473,22 @@ html.compact body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
 }
 .wcell-label {
-  font-size: 11px;
+  font-size: clamp(9.5px, 18cqh, 13px);
   color: var(--text-2);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wcell-value {
-  font-size: 19px;
+  font-size: clamp(12px, min(34cqh, 24cqw), 30px);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .wcell.sev-warn .wcell-value {
   color: color-mix(in srgb, var(--warning) 70%, var(--text));
@@ -2441,7 +2497,8 @@ html.compact body {
   color: var(--critical);
 }
 .wbar {
-  height: 4px;
+  height: 3px;
+  flex: none;
   border-radius: 2px;
   background: color-mix(in srgb, var(--sev) 22%, var(--surface-2));
   overflow: hidden;
@@ -2453,9 +2510,123 @@ html.compact body {
   transition: width 0.4s;
 }
 .wcell-sub {
-  font-size: 10.5px;
+  font-size: clamp(9.5px, 15cqh, 12px);
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Small cells keep only the label, the number and the bar; tiny ones only the number. */
+@container wcell (max-height: 46px) {
+  .wcell-sub {
+    display: none;
+  }
+}
+@container wcell (max-height: 26px) {
+  .wbar {
+    display: none;
+  }
+}
+@container wcell (max-width: 62px) {
+  .wcell-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+}
+/* Resize handles: invisible edges, corners that show a grip on hover. */
+.wgrip {
+  position: absolute;
+  z-index: 3;
+}
+.wgrip.n,
+.wgrip.s {
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.wgrip.e,
+.wgrip.w {
+  top: 10px;
+  bottom: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.wgrip.n {
+  top: 0;
+}
+.wgrip.s {
+  bottom: 0;
+}
+.wgrip.e {
+  right: 0;
+}
+.wgrip.w {
+  left: 0;
+}
+.wgrip.nw,
+.wgrip.ne,
+.wgrip.sw,
+.wgrip.se {
+  width: 12px;
+  height: 12px;
+}
+.wgrip.nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.wgrip.se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+.wgrip.ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+.wgrip.sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+.wgrip.nw::after,
+.wgrip.ne::after,
+.wgrip.sw::after,
+.wgrip.se::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 0 solid var(--text-2);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.wgrip.nw::after {
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-top-left-radius: 3px;
+}
+.wgrip.ne::after {
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-top-right-radius: 3px;
+}
+.wgrip.sw::after {
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-bottom-left-radius: 3px;
+}
+.wgrip.se::after {
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+  border-bottom-right-radius: 3px;
+}
+.widget:hover .wgrip::after {
+  opacity: 0.7;
+}
+.wgrip:hover::after {
+  opacity: 1;
+  border-color: var(--accent);
 }

@@ -1,5 +1,7 @@
 import { signal } from "@preact/signals";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+
+type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 import { useEffect } from "preact/hooks";
 import { api, type Drive } from "./api";
 import { health } from "./analysis";
@@ -35,6 +37,36 @@ function Cell({ label, value, pct, level, sub, title }: { label: string; value: 
   );
 }
 
+/** Edges and corners you can pull to resize the widget; the corners show a small grip. */
+const GRIPS: [string, ResizeDirection][] = [
+  ["n", "North"],
+  ["s", "South"],
+  ["e", "East"],
+  ["w", "West"],
+  ["nw", "NorthWest"],
+  ["ne", "NorthEast"],
+  ["sw", "SouthWest"],
+  ["se", "SouthEast"],
+];
+
+function Grips() {
+  return (
+    <>
+      {GRIPS.map(([cls, dir]) => (
+        <div
+          class={`wgrip ${cls}`}
+          aria-hidden="true"
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            getCurrentWindow().startResizeDragging(dir).catch(() => {});
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 /** The heaviest app on one resource, as "Name 23%". */
 function top(key: "cpu" | "gpu"): string {
   let best: { title: string; v: number } | null = null;
@@ -51,7 +83,7 @@ export function Widget() {
 
   const sys = snapshot.value?.sys;
   const down = (e: MouseEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, .wgrip")) return;
     // A double-click expands; a plain press starts a drag.
     if (e.detail === 2) setCompact(false);
     else getCurrentWindow().startDragging().catch(() => {});
@@ -102,6 +134,7 @@ export function Widget() {
       ) : (
         <div class="loading">{t("loading")}</div>
       )}
+      <Grips />
     </div>
   );
 }
