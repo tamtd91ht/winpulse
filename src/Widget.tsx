@@ -6,8 +6,8 @@ import { useEffect } from "preact/hooks";
 import { api, type Drive } from "./api";
 import { health } from "./analysis";
 import { fmtBytes, fmtPct, fmtRate, t } from "./i18n";
-import { groups, setCompact, snapshot } from "./store";
-import { HOT, Icon, StatusGlyph, Temp } from "./ui";
+import { groups, setCompact, settings, snapshot } from "./store";
+import { gpuHot, HOT, Icon, StatusGlyph, Temp } from "./ui";
 
 const HEALTH = ["health.ok", "health.busy", "health.high", "health.critical"];
 const HEALTH_GLYPH = [0, 2, 3, 4];
@@ -113,6 +113,11 @@ export function Widget() {
   const mem = sys && sys.mem_total ? (sys.mem_used / sys.mem_total) * 100 : 0;
   const d = sysDrive.value;
   const used = d && d.total ? ((d.total - d.free) / d.total) * 100 : 0;
+  // A hot GPU colours its tile just like a busy one.
+  const gh = gpuHot(settings.value?.gpu_temp_limit);
+  const gpuUse: Sev = sys?.gpu_ok ? sev(sys.gpu, 80, 95) : "ok";
+  const gpuHeat: Sev = sys?.temp_gpu != null ? sev(sys.temp_gpu, gh[0], gh[1]) : "ok";
+  const gpuLevel: Sev = gpuUse === "crit" || gpuHeat === "crit" ? "crit" : gpuUse === "warn" || gpuHeat === "warn" ? "warn" : "ok";
 
   return (
     <div class={`widget health-${h}`} onMouseDown={down}>
@@ -143,10 +148,10 @@ export function Widget() {
             label="GPU"
             value={sys.gpu_ok ? `${Math.round(sys.gpu)}%` : "–"}
             pct={sys.gpu_ok ? sys.gpu : 0}
-            level={sys.gpu_ok ? sev(sys.gpu, 80, 95) : "ok"}
+            level={gpuLevel}
             sub={sys.gpu_ok ? top("gpu") || fmtBytes(sys.gpu_mem) : t("tile.gpuna")}
             temp={sys.temp_gpu}
-            hot={HOT.gpu}
+            hot={gh}
           />
           <Cell
             label={t("widget.disk", { d: d ? d.root.replace(/\\$/, "") : "" })}

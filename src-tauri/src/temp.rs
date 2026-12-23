@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI32, AtomicU8, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::Thread;
 use std::time::Duration;
@@ -39,8 +39,16 @@ const DISK_EVERY: u32 = 20;
 /// Tenths of a degree Celsius; `NONE` when there is no reading.
 const NONE: i32 = i32::MIN;
 
+/// What to read: nothing, the GPU alone (cheap enough to watch from the tray), or everything.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Off = 0,
+    Gpu = 1,
+    All = 2,
+}
+
 struct Inner {
-    active: AtomicBool,
+    mode: AtomicU8,
     cpu: AtomicI32,
     gpu: AtomicI32,
     disk: AtomicI32,
@@ -65,7 +73,7 @@ fn get(slot: &AtomicI32) -> Option<f32> {
 impl Temps {
     pub fn start() -> Self {
         let inner = Arc::new(Inner {
-            active: AtomicBool::new(false),
+            mode: AtomicU8::new(Mode::Off as u8),
             cpu: AtomicI32::new(NONE),
             gpu: AtomicI32::new(NONE),
             disk: AtomicI32::new(NONE),
@@ -75,9 +83,9 @@ impl Temps {
         Temps { inner, thread }
     }
 
-    /// Readings are only taken while somebody is looking at them.
-    pub fn set_active(&self, on: bool) {
-        if self.inner.active.swap(on, Relaxed) != on && on {
+    /// Readings are only taken while somebody is looking at them or waiting on an alert.
+    pub fn set_mode(&self, mode: Mode) {
+        if self.inner.mode.swap(mode as u8, Relaxed) != mode as u8 && mode != Mode::Off {
             self.thread.unpark();
         }
     }
@@ -93,9 +101,11 @@ fn run(inner: &Inner) {
     // Zone name -> (first reading, has it moved since).
     let mut seen: HashMap<Vec<u16>, (f64, bool)> = HashMap::new();
     let mut zones: Option<Zones> = None;
-    let mut tick = 0u32;
+    // `tick` counts readings since waking up, `full` those that included CPU and disks.
+    let (mut tick, mut full) = (0u32, 0u32);
     loop {
-        if !inner.active.load(Relaxed) {
+        let mode = inner.mode.load(Relaxed);
+        if mode == Mode::Off as u8 {
             if tick != 0 {
                 if let Some(n) = &nvml {
                     n.stop();
@@ -104,18 +114,27 @@ fn run(inner: &Inner) {
                 for slot in [&inner.cpu, &inner.gpu, &inner.disk] {
                     slot.store(NONE, Relaxed);
                 }
-                tick = 0;
+                (tick, full) = (0, 0);
             }
             std::thread::park();
             continue;
         }
-        if tick == 0 {
-            zones = Zones::open();
-        }
         put(&inner.gpu, nvml.as_ref().and_then(|n| n.read()));
-        put(&inner.cpu, zones.as_mut().and_then(|z| z.read(&mut seen)));
-        if tick % DISK_EVERY == 0 {
-            put(&inner.disk, disks());
+        if mode == Mode::All as u8 {
+            if full == 0 {
+                zones = Zones::open();
+            }
+            put(&inner.cpu, zones.as_mut().and_then(|z| z.read(&mut seen)));
+            if full % DISK_EVERY == 0 {
+                put(&inner.disk, disks());
+            }
+            full = full.wrapping_add(1).max(1);
+        } else if full != 0 {
+            // Hidden: thermal zones and drives are left alone.
+            zones = None;
+            inner.cpu.store(NONE, Relaxed);
+            inner.disk.store(NONE, Relaxed);
+            full = 0;
         }
         tick = tick.wrapping_add(1).max(1);
         std::thread::park_timeout(Duration::from_secs(PERIOD_S));

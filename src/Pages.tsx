@@ -268,6 +268,19 @@ export function SettingsView() {
           <Row title={t("set.notif")}>
             <Toggle checked={s.notifications} onChange={(v) => set((x) => (x.notifications = v))} label={t("set.notif")} />
           </Row>
+          <Row title={t("set.gputemp")} desc={t("set.gputemp.d")}>
+            <select
+              value={s.gpu_temp_limit}
+              disabled={!s.gpu_temp_alert}
+              aria-label={t("set.gputemp.limit")}
+              onChange={(e) => set((x) => (x.gpu_temp_limit = Number((e.target as HTMLSelectElement).value)))}
+            >
+              {[70, 75, 80, 85, 90, 95].map((v) => (
+                <option value={v}>{v}°C</option>
+              ))}
+            </select>
+            <Toggle checked={s.gpu_temp_alert} onChange={(v) => set((x) => (x.gpu_temp_alert = v))} label={t("set.gputemp")} />
+          </Row>
         </Section>
       </div>
 

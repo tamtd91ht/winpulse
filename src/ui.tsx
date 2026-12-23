@@ -95,7 +95,10 @@ export function Temp({ v, warn, crit, short }: { v: number; warn: number; crit: 
 }
 
 /** Above these a part is running hot, or close to throttling: [warn, crit] in degrees Celsius. */
-export const HOT = { cpu: [80, 95], gpu: [80, 90], disk: [50, 60] } as const;
+export const HOT = { cpu: [80, 95], disk: [50, 60] } as const;
+
+/** The GPU turns amber 10 degrees under the alert limit the user picked, red at it. */
+export const gpuHot = (limit: number | undefined): [number, number] => [(limit ?? 85) - 10, limit ?? 85];
 
 export interface Point {
   t: number;

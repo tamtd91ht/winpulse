@@ -150,8 +150,16 @@ export interface Insight {
   key?: string;
 }
 
-export function insights(groups: Group[], sys: SysStat, hist: HistPoint[]): Insight[] {
+export function insights(groups: Group[], sys: SysStat, hist: HistPoint[], gpuLimit = 85): Insight[] {
   const out: Insight[] = [];
+  if (sys.temp_gpu != null && sys.temp_gpu >= gpuLimit - 10) {
+    const over = sys.temp_gpu >= gpuLimit;
+    out.push({
+      level: over ? 3 : 1,
+      text: t(over ? "ins.gputemp.crit" : "ins.gputemp.warn", { v: Math.round(sys.temp_gpu), l: gpuLimit }),
+      advice: over ? t("ins.gputemp.advice") : undefined,
+    });
+  }
   const memPct = sys.mem_total ? (sys.mem_used / sys.mem_total) * 100 : 0;
   if (memPct >= 90) out.push({ level: 3, text: t("ins.mem.crit", { p: Math.round(memPct) }) });
   else if (memPct >= 80) out.push({ level: 1, text: t("ins.mem.warn", { p: Math.round(memPct) }) });

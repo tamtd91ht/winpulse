@@ -131,12 +131,68 @@ fn describe(e: &LogEntry, vi: bool) -> String {
     }
 }
 
+// ---------------------------------------------------------------- GPU heat alert
+
+/// The GPU has to stay hot this long before anyone is told; a spike is not news.
+const HEAT_HOLD_MS: i64 = 30_000;
+/// While it stays hot, say so again this often.
+const HEAT_REPEAT_MS: i64 = 600_000;
+/// An episode ends once the GPU is this many degrees below the limit.
+const HEAT_COOL: f32 = 5.0;
+
+#[derive(Default)]
+struct Heat {
+    /// When the current stretch at or above the limit began.
+    since: Option<i64>,
+    /// When this episode was last reported; `None` between episodes.
+    told: Option<i64>,
+}
+
+impl Heat {
+    /// True when a notification is due for this reading.
+    fn due(&mut self, temp: Option<f32>, limit: f32, now: i64) -> bool {
+        let Some(t) = temp else {
+            self.since = None;
+            return false;
+        };
+        if t < limit {
+            self.since = None;
+            if t < limit - HEAT_COOL {
+                self.told = None;
+            }
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        let due = match self.told {
+            None => now - since >= HEAT_HOLD_MS,
+            Some(last) => now - last >= HEAT_REPEAT_MS,
+        };
+        if due {
+            self.told = Some(now);
+        }
+        due
+    }
+}
+
+fn heat_text(temp: f32, limit: u32, top: Option<&str>, vi: bool) -> (String, String) {
+    let (title, mut body) = if vi {
+        ("GPU đang quá nóng", format!("GPU {:.0}°C, vượt ngưỡng {}°C.", temp, limit))
+    } else {
+        ("The GPU is running hot", format!("GPU at {:.0}°C, over the {}°C limit.", temp, limit))
+    };
+    if let Some(name) = top {
+        body += &if vi { format!(" Đang dùng GPU nhiều nhất: {}.", name) } else { format!(" Heaviest GPU user: {}.", name) };
+    }
+    (title.into(), body)
+}
+
 // ---------------------------------------------------------------- monitor loop
 
 fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
     let mut sampler = Sampler::new();
     let mut gpu: Option<gpu::Gpu> = None;
     let temps = temp::Temps::start();
+    let mut heat = Heat::default();
     let mut engine = engine::Engine::new();
     let mut was_visible = false;
 
@@ -160,8 +216,15 @@ fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
         let throttled = shared.throttled.lock().unwrap().clone();
         let suspended = shared.suspended.lock().unwrap().clone();
         let mut snap = sampler.sample(want_procs, visible, gpu.as_mut(), &throttled, &suspended);
-        // Read on their own thread, and only while a window shows them.
-        temps.set_active(visible);
+        // Read on their own thread: everything while a window shows it, the GPU alone
+        // from the tray when its heat alert is on.
+        temps.set_mode(if visible {
+            temp::Mode::All
+        } else if s.gpu_temp_alert {
+            temp::Mode::Gpu
+        } else {
+            temp::Mode::Off
+        });
         (snap.sys.temp_cpu, snap.sys.temp_gpu, snap.sys.temp_disk) = temps.read();
 
         {
@@ -175,6 +238,27 @@ fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
             while h.len() > 240 {
                 h.pop_front();
             }
+        }
+
+        if !s.gpu_temp_alert {
+            heat = Heat::default();
+        } else if heat.due(snap.sys.temp_gpu, s.gpu_temp_limit as f32, snap.sys.t) {
+            let t = snap.sys.temp_gpu.unwrap_or(0.0);
+            let top = snap.procs.iter().filter(|p| p.gpu >= 5.0).max_by(|a, b| a.gpu.total_cmp(&b.gpu));
+            let top = top.map(|p| p.desc.as_deref().unwrap_or(&p.name));
+            let (title, body) = heat_text(t, s.gpu_temp_limit, top, s.language == "vi");
+            notify(&app, &title, &body);
+            shared.add_log(&[LogEntry {
+                t: snap.sys.t,
+                rule: String::new(),
+                name: "GPU".into(),
+                pid: 0,
+                action: "notify".into(),
+                ok: true,
+                detail: format!("temp:{:.0}", t),
+                auto: true,
+            }]);
+            let _ = app.emit("log-changed", ());
         }
 
         if s.auto_enabled {
@@ -1046,4 +1130,37 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod heat_tests {
+    use super::Heat;
+
+    #[test]
+    fn waits_repeats_and_resets() {
+        let mut h = Heat::default();
+        assert!(!h.due(Some(90.0), 85.0, 0));
+        assert!(!h.due(Some(90.0), 85.0, 29_000));
+        assert!(h.due(Some(90.0), 85.0, 30_000));
+        // Told once; quiet until the repeat interval.
+        assert!(!h.due(Some(91.0), 85.0, 60_000));
+        // Dipping just under the limit does not start a new episode.
+        assert!(!h.due(Some(83.0), 85.0, 90_000));
+        assert!(!h.due(Some(90.0), 85.0, 200_000));
+        assert!(h.due(Some(90.0), 85.0, 630_000));
+        // Cooled right down: the next heat-up is reported after the hold again.
+        assert!(!h.due(Some(70.0), 85.0, 700_000));
+        assert!(!h.due(Some(90.0), 85.0, 710_000));
+        assert!(h.due(Some(90.0), 85.0, 740_000));
+        // A lost reading never fires.
+        assert!(!h.due(None, 85.0, 2_000_000));
+    }
+
+    #[test]
+    fn a_spike_is_not_reported() {
+        let mut h = Heat::default();
+        assert!(!h.due(Some(90.0), 85.0, 0));
+        assert!(!h.due(Some(80.0), 85.0, 10_000));
+        assert!(!h.due(Some(90.0), 85.0, 35_000));
+    }
 }

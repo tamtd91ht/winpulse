@@ -1009,6 +1009,12 @@ input.wide {
   gap: 24px;
   padding: 6px 0;
 }
+.setting-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
 .setting + .setting {
   border-top: 1px solid var(--grid);
 }

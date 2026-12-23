@@ -93,6 +93,9 @@ export interface Settings {
   media_audio: string;
   media_originals: string;
   shell_menu: boolean;
+  gpu_temp_alert: boolean;
+  /** Degrees Celsius. */
+  gpu_temp_limit: number;
 }
 
 export interface UpdateInfo {

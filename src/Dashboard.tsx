@@ -2,8 +2,8 @@ import { signal } from "@preact/signals";
 import { F } from "./api";
 import { type Filter, type Group, impact, insights, killNote, matchesFilter, score, whatIs } from "./analysis";
 import { fmtBytes, fmtDuration, fmtPct, fmtRate, fmtTime, t } from "./i18n";
-import { groups, history, log, selectedKey, snapshot, view } from "./store";
-import { Avatar, HOT, Icon, Meter, RiskBadge, Section, Sparkline, StatusGlyph, Temp } from "./ui";
+import { groups, history, log, selectedKey, settings, snapshot, view } from "./store";
+import { Avatar, gpuHot, HOT, Icon, Meter, RiskBadge, Section, Sparkline, StatusGlyph, Temp } from "./ui";
 import { Detail, logText } from "./Detail";
 
 // ------------------------------------------------------------------ tiles
@@ -12,6 +12,7 @@ function Tiles() {
   const sys = snapshot.value!.sys;
   const hist = history.value;
   const memPct = sys.mem_total ? (sys.mem_used / sys.mem_total) * 100 : 0;
+  const gh = gpuHot(settings.value?.gpu_temp_limit);
   return (
     <div class="tiles">
       <div class="tile">
@@ -56,7 +57,7 @@ function Tiles() {
         {sys.temp_gpu != null && (
           <div class="tile-sub">
             {t("tile.temp", { v: "" })}
-            <Temp v={sys.temp_gpu} warn={HOT.gpu[0]} crit={HOT.gpu[1]} />
+            <Temp v={sys.temp_gpu} warn={gh[0]} crit={gh[1]} />
           </div>
         )}
       </div>
@@ -274,7 +275,7 @@ function ProcessTable() {
 
 function Side() {
   const sys = snapshot.value!.sys;
-  const list = insights(groups.value, sys, history.value);
+  const list = insights(groups.value, sys, history.value, settings.value?.gpu_temp_limit);
   const recent = log.value.slice(0, 4);
   return (
     <aside class="panel side">

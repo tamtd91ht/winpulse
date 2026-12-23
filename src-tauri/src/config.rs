@@ -84,6 +84,10 @@ pub struct Settings {
     pub media_originals: String,
     /// "Compress with WinPulse" on the Explorer right-click menu.
     pub shell_menu: bool,
+    /// Notify when the GPU stays at or above `gpu_temp_limit`, even from the tray.
+    pub gpu_temp_alert: bool,
+    /// Degrees Celsius.
+    pub gpu_temp_limit: u32,
 }
 
 impl Default for Settings {
@@ -111,6 +115,8 @@ impl Default for Settings {
             media_audio: "mp3".into(),
             media_originals: "ask".into(),
             shell_menu: false,
+            gpu_temp_alert: true,
+            gpu_temp_limit: 85,
         }
     }
 }
@@ -158,6 +164,7 @@ impl Settings {
     pub fn sanitize(&mut self) {
         self.active_interval_ms = self.active_interval_ms.clamp(1000, 10_000);
         self.bg_interval_ms = self.bg_interval_ms.clamp(3000, 60_000);
+        self.gpu_temp_limit = self.gpu_temp_limit.clamp(60, 100);
         if self.language != "en" {
             self.language = "vi".into();
         }

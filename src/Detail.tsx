@@ -11,6 +11,7 @@ export function detailText(detail: string): string {
   const [k, v] = detail.split(":");
   if (k === "cpu") return `CPU ${v}%`;
   if (k === "gpu") return `GPU ${v}%`;
+  if (k === "temp") return `${v}°C`;
   if (k === "mem") return `RAM ${fmtBytes(Number(v) * 1048576)}`;
   if (k === "foreground") return t("log.fgRestore");
   if (k === "freed") return t("dk.freed", { v: fmtBytes(Number(v)) });
