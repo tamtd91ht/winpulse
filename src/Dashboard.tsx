@@ -3,7 +3,7 @@ import { F } from "./api";
 import { type Filter, type Group, impact, insights, killNote, matchesFilter, score, whatIs } from "./analysis";
 import { fmtBytes, fmtDuration, fmtPct, fmtRate, fmtTime, t } from "./i18n";
 import { groups, history, log, selectedKey, snapshot, view } from "./store";
-import { Avatar, Icon, Meter, RiskBadge, Section, Sparkline, StatusGlyph } from "./ui";
+import { Avatar, HOT, Icon, Meter, RiskBadge, Section, Sparkline, StatusGlyph, Temp } from "./ui";
 import { Detail, logText } from "./Detail";
 
 // ------------------------------------------------------------------ tiles
@@ -27,7 +27,10 @@ function Tiles() {
             </span>
           ))}
         </div>
-        <div class="tile-sub">{t("tile.cores", { n: sys.cores.length })}</div>
+        <div class="tile-sub">
+          {t("tile.cores", { n: sys.cores.length })}
+          {sys.temp_cpu != null && <> · <Temp v={sys.temp_cpu} warn={HOT.cpu[0]} crit={HOT.cpu[1]} /></>}
+        </div>
       </div>
 
       <div class="tile">
@@ -50,6 +53,12 @@ function Tiles() {
         </div>
         <Sparkline points={hist.map((p) => ({ t: p.t, v: p.gpu }))} now={sys.t} color="var(--series-3)" label={t("tile.gpu")} />
         <div class="tile-sub">{sys.gpu_ok ? t("tile.gpumem", { v: fmtBytes(sys.gpu_mem) }) : t("tile.gpuna")}</div>
+        {sys.temp_gpu != null && (
+          <div class="tile-sub">
+            {t("tile.temp", { v: "" })}
+            <Temp v={sys.temp_gpu} warn={HOT.gpu[0]} crit={HOT.gpu[1]} />
+          </div>
+        )}
       </div>
 
       <div class="tile">
@@ -60,6 +69,12 @@ function Tiles() {
         <div class="tile-facts">
           <div class="tile-sub">{t("tile.procs", { p: sys.procs, t: sys.threads.toLocaleString() })}</div>
           <div class="tile-sub">{t("tile.uptime", { v: fmtDuration(sys.uptime_s) })}</div>
+          {sys.temp_disk != null && (
+            <div class="tile-sub">
+              {t("tile.temp.disk", { v: "" })}
+              <Temp v={sys.temp_disk} warn={HOT.disk[0]} crit={HOT.disk[1]} />
+            </div>
+          )}
           <div class="tile-sub muted">{t("tile.last3")}: CPU · RAM · GPU</div>
         </div>
       </div>

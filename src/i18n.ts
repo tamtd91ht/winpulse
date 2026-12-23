@@ -284,6 +284,8 @@ const D: Record<string, [string, string]> = {
   "tile.gpuna": ["Không đọc được bộ đếm GPU", "GPU counters unavailable"],
   "tile.procs": ["{p} tiến trình · {t} luồng", "{p} processes · {t} threads"],
   "tile.last3": ["3 phút gần nhất", "Last 3 minutes"],
+  "tile.temp": ["Nhiệt độ {v}", "Temperature {v}"],
+  "tile.temp.disk": ["Ổ đĩa nóng nhất {v}", "Hottest drive {v}"],
   "tile.uptime": ["Máy đã chạy {v}", "Uptime {v}"],
   "widget.btn": ["Thu gọn thành widget nhỏ, luôn nổi trên cùng, kéo thả đi đâu cũng được", "Shrink to a small always-on-top widget you can drag anywhere"],
   "widget.expand": ["Mở lại cửa sổ đầy đủ (hoặc nháy đúp vào widget)", "Back to the full window (or double-click the widget)"],

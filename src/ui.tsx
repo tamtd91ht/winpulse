@@ -88,6 +88,15 @@ export function Meter({ value, warn = 75, crit = 90 }: { value: number; warn?: n
   );
 }
 
+/** A temperature, coloured once it passes `warn` / `crit` (degrees Celsius). */
+export function Temp({ v, warn, crit, short }: { v: number; warn: number; crit: number; short?: boolean }) {
+  const sev = v >= crit ? " crit" : v >= warn ? " warn" : "";
+  return <span class={`temp${sev}`}>{Math.round(v)}°{short ? "" : "C"}</span>;
+}
+
+/** Above these a part is running hot, or close to throttling: [warn, crit] in degrees Celsius. */
+export const HOT = { cpu: [80, 95], gpu: [80, 90], disk: [50, 60] } as const;
+
 export interface Point {
   t: number;
   v: number;

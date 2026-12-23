@@ -115,6 +115,11 @@ pub struct SysStat {
     pub gpu: f32,
     pub gpu_mem: u64,
     pub gpu_ok: bool,
+    /// Degrees Celsius; `None` where the machine offers no reading (see `temp.rs`).
+    pub temp_cpu: Option<f32>,
+    pub temp_gpu: Option<f32>,
+    /// The hottest internal drive.
+    pub temp_disk: Option<f32>,
     pub disk: u64,
     pub procs: u32,
     pub threads: u32,

@@ -12,6 +12,7 @@ mod media;
 mod procinfo;
 mod risk;
 mod sampler;
+mod temp;
 mod update;
 mod widget;
 
@@ -135,6 +136,7 @@ fn describe(e: &LogEntry, vi: bool) -> String {
 fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
     let mut sampler = Sampler::new();
     let mut gpu: Option<gpu::Gpu> = None;
+    let temps = temp::Temps::start();
     let mut engine = engine::Engine::new();
     let mut was_visible = false;
 
@@ -157,7 +159,10 @@ fn monitor(app: AppHandle, shared: SharedState, rx: Receiver<()>) {
 
         let throttled = shared.throttled.lock().unwrap().clone();
         let suspended = shared.suspended.lock().unwrap().clone();
-        let snap = sampler.sample(want_procs, visible, gpu.as_mut(), &throttled, &suspended);
+        let mut snap = sampler.sample(want_procs, visible, gpu.as_mut(), &throttled, &suspended);
+        // Read on their own thread, and only while a window shows them.
+        temps.set_active(visible);
+        (snap.sys.temp_cpu, snap.sys.temp_gpu, snap.sys.temp_disk) = temps.read();
 
         {
             let mut h = shared.history.lock().unwrap();

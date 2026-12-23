@@ -38,6 +38,11 @@ export interface SysStat {
   gpu: number;
   gpu_mem: number;
   gpu_ok: boolean;
+  /** Degrees Celsius; null where the machine offers no reading. */
+  temp_cpu: number | null;
+  temp_gpu: number | null;
+  /** The hottest internal drive. */
+  temp_disk: number | null;
   disk: number;
   procs: number;
   threads: number;

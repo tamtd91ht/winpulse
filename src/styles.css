@@ -2486,6 +2486,20 @@ html.compact body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.temp {
+  font-variant-numeric: tabular-nums;
+}
+.temp.warn {
+  color: color-mix(in srgb, var(--warning) 70%, var(--text));
+  font-weight: 600;
+}
+.temp.crit {
+  color: var(--critical);
+  font-weight: 600;
+}
+.wcell-label .temp {
+  margin-left: 5px;
+}
 .wcell-value {
   font-size: clamp(12px, min(34cqh, 24cqw), 30px);
   font-weight: 600;

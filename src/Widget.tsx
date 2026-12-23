@@ -7,7 +7,7 @@ import { api, type Drive } from "./api";
 import { health } from "./analysis";
 import { fmtBytes, fmtPct, fmtRate, t } from "./i18n";
 import { groups, setCompact, snapshot } from "./store";
-import { Icon, StatusGlyph } from "./ui";
+import { HOT, Icon, StatusGlyph, Temp } from "./ui";
 
 const HEALTH = ["health.ok", "health.busy", "health.high", "health.critical"];
 const HEALTH_GLYPH = [0, 2, 3, 4];
@@ -22,11 +22,32 @@ async function loadDrive() {
 type Sev = "ok" | "warn" | "crit";
 const sev = (v: number, warn: number, crit: number): Sev => (v >= crit ? "crit" : v >= warn ? "warn" : "ok");
 
-function Cell({ label, value, pct, level, sub, title }: { label: string; value: string; pct: number; level: Sev; sub: string; title?: string }) {
+function Cell({
+  label,
+  value,
+  pct,
+  level,
+  sub,
+  title,
+  temp,
+  hot,
+}: {
+  label: string;
+  value: string;
+  pct: number;
+  level: Sev;
+  sub: string;
+  title?: string;
+  temp?: number | null;
+  hot?: readonly [number, number];
+}) {
   return (
     <div class={`wcell sev-${level}`} title={title}>
       <div class="wcell-head">
-        <span class="wcell-label">{label}</span>
+        <span class="wcell-label">
+          {label}
+          {temp != null && hot && <Temp v={temp} warn={hot[0]} crit={hot[1]} short />}
+        </span>
         <span class="wcell-value">{value}</span>
       </div>
       <div class="wbar">
@@ -110,7 +131,7 @@ export function Widget() {
       </div>
       {sys ? (
         <div class="wgrid">
-          <Cell label="CPU" value={`${Math.round(sys.cpu)}%`} pct={sys.cpu} level={sev(sys.cpu, 60, 85)} sub={top("cpu") || t("tile.cores", { n: sys.cores.length })} />
+          <Cell label="CPU" value={`${Math.round(sys.cpu)}%`} pct={sys.cpu} level={sev(sys.cpu, 60, 85)} sub={top("cpu") || t("tile.cores", { n: sys.cores.length })} temp={sys.temp_cpu} hot={HOT.cpu} />
           <Cell
             label="RAM"
             value={`${Math.round(mem)}%`}
@@ -124,6 +145,8 @@ export function Widget() {
             pct={sys.gpu_ok ? sys.gpu : 0}
             level={sys.gpu_ok ? sev(sys.gpu, 80, 95) : "ok"}
             sub={sys.gpu_ok ? top("gpu") || fmtBytes(sys.gpu_mem) : t("tile.gpuna")}
+            temp={sys.temp_gpu}
+            hot={HOT.gpu}
           />
           <Cell
             label={t("widget.disk", { d: d ? d.root.replace(/\\$/, "") : "" })}
@@ -131,7 +154,9 @@ export function Widget() {
             pct={used}
             level={d ? sev(used, 85, 95) : "ok"}
             sub={`${d ? t("widget.free", { v: fmtBytes(d.free) }) + " · " : ""}${sys.disk < 1024 ? "0 KB/s" : fmtRate(sys.disk)}`}
-            title={t("tile.disk")}
+            title={sys.temp_disk != null ? `${t("tile.disk")} · ${t("tile.temp.disk", { v: `${Math.round(sys.temp_disk)}°C` })}` : t("tile.disk")}
+            temp={sys.temp_disk}
+            hot={HOT.disk}
           />
         </div>
       ) : (

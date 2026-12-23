@@ -28,7 +28,7 @@ pub struct Gpu {
 // The PDH handles are only ever used from the monitor thread.
 unsafe impl Send for Gpu {}
 
-fn w(s: &str) -> Vec<u16> {
+pub(crate) fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -109,7 +109,7 @@ impl Gpu {
         }
     }
 
-    unsafe fn read(counter: isize, buf: &mut Vec<u64>, mut f: impl FnMut(&[u16], f64)) {
+    pub(crate) unsafe fn read(counter: isize, buf: &mut Vec<u64>, mut f: impl FnMut(&[u16], f64)) {
         if counter as usize == 0 {
             return;
         }
