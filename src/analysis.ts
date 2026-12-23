@@ -13,6 +13,8 @@ export interface Group {
   mem: number;
   gpu: number;
   gpuMem: number;
+  /** What it is doing on the GPU: [engine type, %], busiest first. */
+  gpuEngs: [string, number][];
   disk: number;
   risk: number;
   cat: string;
@@ -22,6 +24,20 @@ export interface Group {
   throttled: boolean;
   suspended: boolean;
   self: boolean;
+}
+
+/** Short name of a kind of GPU work, from the engine type Windows reports. */
+export function gpuTask(eng: string): string {
+  const k = eng.replace(/[_ ]\d+$/, "").replace(/[_ ]/g, "");
+  const known = ["3d", "cuda", "compute", "videodecode", "videoencode", "videoprocessing", "copy"];
+  return known.includes(k) ? t("gpu.t." + k) : eng;
+}
+
+/** One sentence on what that kind of work is; empty for kinds we cannot explain. */
+export function gpuTaskHint(eng: string): string {
+  const k = eng.replace(/[_ ]\d+$/, "").replace(/[_ ]/g, "");
+  const known = ["3d", "cuda", "compute", "videodecode", "videoencode", "videoprocessing", "copy"];
+  return known.includes(k) ? t("gpu.d." + k) : "";
 }
 
 export function buildGroups(procs: Proc[]): Group[] {
@@ -41,6 +57,7 @@ export function buildGroups(procs: Proc[]): Group[] {
         mem: 0,
         gpu: 0,
         gpuMem: 0,
+        gpuEngs: [],
         disk: 0,
         risk: 0,
         cat: p.cat,
@@ -60,6 +77,11 @@ export function buildGroups(procs: Proc[]): Group[] {
     g.mem += p.mem;
     g.gpu += p.gpu;
     g.gpuMem += p.gpu_mem;
+    for (const [ty, v] of p.gpu_engs ?? []) {
+      const e = g.gpuEngs.find((x) => x[0] === ty);
+      if (e) e[1] = Math.min(100, e[1] + v);
+      else g.gpuEngs.push([ty, v]);
+    }
     g.disk += p.disk;
     g.risk = Math.max(g.risk, p.risk);
     g.flags |= p.flags;
@@ -71,6 +93,7 @@ export function buildGroups(procs: Proc[]): Group[] {
   const out = [...map.values()];
   for (const g of out) {
     g.gpu = Math.min(100, g.gpu);
+    g.gpuEngs.sort((a, b) => b[1] - a[1]);
     g.cpu = Math.min(100, g.cpu);
     if (g.self) {
       g.name = "winpulse.exe";

@@ -235,6 +235,7 @@ mod tests {
             commit: 0,
             gpu: 0.0,
             gpu_mem: 0,
+            gpu_engs: Vec::new(),
             disk: 0,
             threads: 1,
             handles: 1,

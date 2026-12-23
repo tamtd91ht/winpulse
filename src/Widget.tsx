@@ -4,7 +4,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 type ResizeDirection = Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0];
 import { useEffect } from "preact/hooks";
 import { api, type Drive } from "./api";
-import { health } from "./analysis";
+import { gpuTask, health } from "./analysis";
+import { openRes, type Res, ResButton } from "./Usage";
 import { fmtBytes, fmtPct, fmtRate, t } from "./i18n";
 import { groups, setCompact, settings, snapshot } from "./store";
 import { gpuHot, HOT, Icon, StatusGlyph, Temp } from "./ui";
@@ -31,6 +32,8 @@ function Cell({
   title,
   temp,
   hot,
+  res,
+  tag,
 }: {
   label: string;
   value: string;
@@ -40,6 +43,9 @@ function Cell({
   title?: string;
   temp?: number | null;
   hot?: readonly [number, number];
+  /** Adds the small button that opens "what is using it"; `tag` is its text. */
+  res?: Res;
+  tag?: string;
 }) {
   return (
     <div class={`wcell sev-${level}`} title={title}>
@@ -47,6 +53,7 @@ function Cell({
         <span class="wcell-label">
           {label}
           {temp != null && hot && <Temp v={temp} warn={hot[0]} crit={hot[1]} short />}
+          {res && <ResButton res={res} label={tag ?? ""} open={() => openRes(res)} />}
         </span>
         <span class="wcell-value">{value}</span>
       </div>
@@ -136,13 +143,14 @@ export function Widget() {
       </div>
       {sys ? (
         <div class="wgrid">
-          <Cell label="CPU" value={`${Math.round(sys.cpu)}%`} pct={sys.cpu} level={sev(sys.cpu, 60, 85)} sub={top("cpu") || t("tile.cores", { n: sys.cores.length })} temp={sys.temp_cpu} hot={HOT.cpu} />
+          <Cell label="CPU" value={`${Math.round(sys.cpu)}%`} pct={sys.cpu} level={sev(sys.cpu, 60, 85)} sub={top("cpu") || t("tile.cores", { n: sys.cores.length })} temp={sys.temp_cpu} hot={HOT.cpu} res="cpu" />
           <Cell
             label="RAM"
             value={`${Math.round(mem)}%`}
             pct={mem}
             level={sev(mem, 80, 90)}
             sub={`${fmtBytes(sys.mem_used)} / ${fmtBytes(sys.mem_total)}`}
+            res="mem"
           />
           <Cell
             label="GPU"
@@ -152,6 +160,8 @@ export function Widget() {
             sub={sys.gpu_ok ? top("gpu") || fmtBytes(sys.gpu_mem) : t("tile.gpuna")}
             temp={sys.temp_gpu}
             hot={gh}
+            res="gpu"
+            tag={sys.gpu_eng ? gpuTask(sys.gpu_eng) : undefined}
           />
           <Cell
             label={t("widget.disk", { d: d ? d.root.replace(/\\$/, "") : "" })}

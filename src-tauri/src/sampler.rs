@@ -86,6 +86,9 @@ pub struct Proc {
     pub commit: u64,
     pub gpu: f32,
     pub gpu_mem: u64,
+    /// What it is doing on the GPU: (engine type, %), busiest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gpu_engs: Vec<(Arc<str>, f32)>,
     /// Disk I/O in bytes per second.
     pub disk: u64,
     pub threads: u32,
@@ -115,6 +118,8 @@ pub struct SysStat {
     pub gpu: f32,
     pub gpu_mem: u64,
     pub gpu_ok: bool,
+    /// The busiest kind of GPU work ("3d", "cuda", "videodecode"...).
+    pub gpu_eng: Option<Arc<str>>,
     /// Degrees Celsius; `None` where the machine offers no reading (see `temp.rs`).
     pub temp_cpu: Option<f32>,
     pub temp_gpu: Option<f32>,
@@ -269,6 +274,7 @@ impl Sampler {
             sys.gpu = g.total_util;
             sys.gpu_mem = g.total_mem;
             sys.gpu_ok = true;
+            sys.gpu_eng = g.top_eng.clone();
         }
 
         if !want_procs {
@@ -412,6 +418,7 @@ impl Sampler {
                     commit: e.private_page_count as u64,
                     gpu: g.0,
                     gpu_mem: g.1,
+                    gpu_engs: gpu_sample.as_ref().and_then(|g| g.engs.get(&pid)).cloned().unwrap_or_default(),
                     disk,
                     threads: e.number_of_threads,
                     handles: e.handle_count,

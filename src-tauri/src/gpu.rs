@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::ptr::null_mut;
+use std::sync::Arc;
 
 use windows_sys::Win32::System::Performance::*;
 
@@ -12,6 +13,10 @@ const FMT_DOUBLE: u32 = 0x0000_0200;
 pub struct GpuSample {
     /// pid -> (utilisation %, memory bytes)
     pub per_pid: HashMap<u32, (f32, u64)>,
+    /// pid -> what it is doing on the GPU: (engine type, %), busiest first.
+    pub engs: HashMap<u32, Vec<(Arc<str>, f32)>>,
+    /// The engine type behind `total_util` ("3d", "cuda", "videodecode"...).
+    pub top_eng: Option<Arc<str>>,
     pub total_util: f32,
     pub total_mem: u64,
 }
@@ -23,6 +28,8 @@ pub struct Gpu {
     shared: isize,
     ok: bool,
     buf: Vec<u64>,
+    /// Engine type id -> its lower-case name.
+    names: HashMap<u64, Arc<str>>,
 }
 
 // The PDH handles are only ever used from the monitor thread.
@@ -45,7 +52,7 @@ fn digits(s: &[u16]) -> u32 {
 }
 
 /// Instance names look like `pid_1234_luid_0x0_0xD3A5_phys_0_eng_0_engtype_3D`.
-fn parse_instance(name: &[u16]) -> Option<(u32, u64)> {
+fn parse_instance(name: &[u16]) -> Option<(u32, u64, &[u16])> {
     const PID: [u16; 4] = [b'p' as u16, b'i' as u16, b'd' as u16, b'_' as u16];
     if name.len() < 5 || name[..4] != PID {
         return None;
@@ -54,12 +61,14 @@ fn parse_instance(name: &[u16]) -> Option<(u32, u64)> {
     // Hash everything after the last "engtype_" as the engine type id.
     const TAG: [u16; 8] = [101, 110, 103, 116, 121, 112, 101, 95]; // "engtype_"
     let mut eng = 0u64;
+    let mut ty: &[u16] = &[];
     if let Some(pos) = name.windows(8).rposition(|wd| wd == TAG) {
-        for &c in &name[pos + 8..] {
+        ty = &name[pos + 8..];
+        for &c in ty {
             eng = eng.wrapping_mul(131).wrapping_add(c as u64 + 1);
         }
     }
-    Some((pid, eng))
+    Some((pid, eng, ty))
 }
 
 impl Gpu {
@@ -72,6 +81,7 @@ impl Gpu {
                 shared: std::mem::zeroed(),
                 ok: false,
                 buf: Vec::new(),
+                names: HashMap::new(),
             };
             if PdhOpenQueryW(std::ptr::null(), 0, &mut g.query) as u32 != 0 {
                 return g;
@@ -151,16 +161,24 @@ impl Gpu {
             }
             let mut by_engine: HashMap<(u32, u64), f64> = HashMap::new();
             let mut buf = std::mem::take(&mut self.buf);
+            let names = &mut self.names;
             Self::read(self.util, &mut buf, |name, v| {
                 if v > 0.0 {
-                    if let Some(key) = parse_instance(name) {
-                        *by_engine.entry(key).or_insert(0.0) += v;
+                    if let Some((pid, eng, ty)) = parse_instance(name) {
+                        names.entry(eng).or_insert_with(|| String::from_utf16_lossy(ty).to_lowercase().into());
+                        *by_engine.entry((pid, eng)).or_insert(0.0) += v;
                     }
                 }
             });
             let mut per_pid: HashMap<u32, (f32, u64)> = HashMap::new();
             let mut engine_total: HashMap<u64, f64> = HashMap::new();
+            let mut engs: HashMap<u32, Vec<(Arc<str>, f32)>> = HashMap::new();
             for ((pid, eng), v) in by_engine {
+                if v >= 0.5 {
+                    if let Some(n) = self.names.get(&eng) {
+                        engs.entry(pid).or_default().push((n.clone(), v.min(100.0) as f32));
+                    }
+                }
                 *engine_total.entry(eng).or_insert(0.0) += v;
                 let e = per_pid.entry(pid).or_insert((0.0, 0));
                 // Like Task Manager: a process's GPU % is its busiest engine.
@@ -172,7 +190,7 @@ impl Gpu {
             for counter in [self.dedicated, self.shared] {
                 Self::read(counter, &mut buf, |name, v| {
                     if v > 0.0 {
-                        if let Some((pid, _)) = parse_instance(name) {
+                        if let Some((pid, _, _)) = parse_instance(name) {
                             per_pid.entry(pid).or_insert((0.0, 0)).1 += v as u64;
                             total_mem += v as u64;
                         }
@@ -180,8 +198,13 @@ impl Gpu {
                 });
             }
             self.buf = buf;
+            for list in engs.values_mut() {
+                list.sort_by(|a, b| b.1.total_cmp(&a.1));
+            }
+            let top = engine_total.iter().max_by(|a, b| a.1.total_cmp(b.1));
+            let top_eng = top.filter(|(_, v)| **v >= 0.5).and_then(|(eng, _)| self.names.get(eng).cloned());
             let total_util = engine_total.values().cloned().fold(0.0, f64::max).min(100.0) as f32;
-            Some(GpuSample { per_pid, total_util, total_mem })
+            Some(GpuSample { per_pid, engs, top_eng, total_util, total_mem })
         }
     }
 }

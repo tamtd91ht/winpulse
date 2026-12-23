@@ -1,10 +1,11 @@
 import { signal } from "@preact/signals";
 import { F } from "./api";
-import { type Filter, type Group, impact, insights, killNote, matchesFilter, score, whatIs } from "./analysis";
+import { type Filter, type Group, gpuTask, gpuTaskHint, impact, insights, killNote, matchesFilter, score, whatIs } from "./analysis";
 import { fmtBytes, fmtDuration, fmtPct, fmtRate, fmtTime, t } from "./i18n";
 import { groups, history, log, selectedKey, settings, snapshot, view } from "./store";
 import { Avatar, gpuHot, HOT, Icon, Meter, RiskBadge, Section, Sparkline, StatusGlyph, Temp } from "./ui";
 import { Detail, logText } from "./Detail";
+import { ResButton, ResourceDialog } from "./Usage";
 
 // ------------------------------------------------------------------ tiles
 
@@ -17,7 +18,10 @@ function Tiles() {
     <div class="tiles">
       <div class="tile">
         <div class="tile-head">
-          <span class="tile-label">{t("tile.cpu")}</span>
+          <span class="tile-label">
+            {t("tile.cpu")}
+            <ResButton res="cpu" />
+          </span>
           <span class="tile-value">{Math.round(sys.cpu)}%</span>
         </div>
         <Sparkline points={hist.map((p) => ({ t: p.t, v: p.cpu }))} now={sys.t} color="var(--series-1)" label={t("tile.cpu")} />
@@ -36,7 +40,10 @@ function Tiles() {
 
       <div class="tile">
         <div class="tile-head">
-          <span class="tile-label">{t("tile.mem")}</span>
+          <span class="tile-label">
+            {t("tile.mem")}
+            <ResButton res="mem" />
+          </span>
           <span class="tile-value">{Math.round(memPct)}%</span>
         </div>
         <Sparkline points={hist.map((p) => ({ t: p.t, v: p.mem }))} now={sys.t} color="var(--series-2)" label={t("tile.mem")} />
@@ -49,7 +56,10 @@ function Tiles() {
 
       <div class="tile">
         <div class="tile-head">
-          <span class="tile-label">{t("tile.gpu")}</span>
+          <span class="tile-label">
+            {t("tile.gpu")}
+            <ResButton res="gpu" label={sys.gpu_eng ? gpuTask(sys.gpu_eng) : undefined} />
+          </span>
           <span class="tile-value">{sys.gpu_ok ? `${Math.round(sys.gpu)}%` : "–"}</span>
         </div>
         <Sparkline points={hist.map((p) => ({ t: p.t, v: p.gpu }))} now={sys.t} color="var(--series-3)" label={t("tile.gpu")} />
@@ -173,6 +183,11 @@ function Row({ g, memTotal, imp }: { g: Group; memTotal: number; imp: number }) 
         {fmtBytes(g.mem)}
       </td>
       <td class="num" style={heat(g.gpu / 80)}>
+        {g.gpuEngs.length > 0 && (
+          <span class="gtag" title={gpuTaskHint(g.gpuEngs[0][0])}>
+            <ResButton res="gpu" label={gpuTask(g.gpuEngs[0][0])} />
+          </span>
+        )}
         {fmtPct(g.gpu)}
       </td>
       <td class="num" style={heat(g.disk / 52428800)}>
@@ -340,6 +355,7 @@ export function Dashboard() {
         <ProcessTable />
         {selectedKey.value ? <Detail g={selected} /> : <Side />}
       </div>
+      <ResourceDialog />
     </div>
   );
 }

@@ -12,6 +12,8 @@ export interface Proc {
   commit: number;
   gpu: number;
   gpu_mem: number;
+  /** What it is doing on the GPU: [engine type, %], busiest first. Absent when idle. */
+  gpu_engs?: [string, number][];
   disk: number;
   threads: number;
   handles: number;
@@ -38,6 +40,8 @@ export interface SysStat {
   gpu: number;
   gpu_mem: number;
   gpu_ok: boolean;
+  /** The busiest kind of GPU work ("3d", "cuda", "videodecode"...). */
+  gpu_eng: string | null;
   /** Degrees Celsius; null where the machine offers no reading. */
   temp_cpu: number | null;
   temp_gpu: number | null;
