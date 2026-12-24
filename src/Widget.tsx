@@ -134,6 +134,9 @@ export function Widget() {
           {t(HEALTH[h])}
         </span>
         <span class="wbrand" title={t("widget.drag")}>WinPulse</span>
+        <button type="button" class="wbtn" title={t("widget.rotate")} aria-label={t("widget.rotate")} onClick={() => api.compactRotate()}>
+          <Icon name="rotate" size={13} />
+        </button>
         <button type="button" class="wbtn" title={t("widget.hide")} aria-label={t("widget.hide")} onClick={() => api.hide()}>
           <Icon name="tray" size={13} />
         </button>

@@ -26,6 +26,7 @@ const ICONS: Record<string, string> = {
   shrink: "M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5L14 2M6.5 9.5L2 14",
   expand: "M10 2h4v4M6 14H2v-4M14 2L9.5 6.5M2 14l4.5-4.5",
   tray: "M3.5 6.5L8 11l4.5-4.5M2 14h12",
+  rotate: "M2.5 6.5h6v7h-6v-7ZM10.5 13.5h3v-3M13.5 10.5V6a3 3 0 0 0-3-3H8m0 0l1.8-1.8M8 3l1.8 1.8",
 };
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {

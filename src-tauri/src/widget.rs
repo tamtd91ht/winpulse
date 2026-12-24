@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Physical
 /// Default widget size in logical pixels; the user can resize it from its edges and corners.
 const W: f64 = 240.0;
 const H: f64 = 148.0;
-/// Smallest it may get: one row of bare numbers.
-const MIN_W: f64 = 150.0;
+/// Smallest it may get: one row, or one narrow column, of bare numbers.
+const MIN_W: f64 = 72.0;
 const MIN_H: f64 = 56.0;
 const MARGIN: i32 = 16;
 
@@ -129,6 +129,42 @@ fn leave(app: &AppHandle, win: &WebviewWindow, state: &Widget, dir: &Path) -> ta
         win.maximize()?;
     }
     Ok(())
+}
+
+/// Turns the widget on its side: width and height swap, so a strip becomes a column that
+/// fits against the left or right edge of the screen, and back. It stays against the
+/// side and corner it was sitting at, and on the screen.
+fn rotate(win: &WebviewWindow) -> tauri::Result<()> {
+    let (p, s) = (win.outer_position()?, win.inner_size()?);
+    let k = win.scale_factor()?;
+    let w = s.height.max((MIN_W * k).ceil() as u32) as i32;
+    let h = s.width.max((MIN_H * k).ceil() as u32) as i32;
+    let (ow, oh) = (s.width as i32, s.height as i32);
+    let (mut x, mut y) = (p.x, p.y);
+    if let Some(m) = win.current_monitor()? {
+        let a = m.work_area();
+        let (ax, ay, aw, ah) = (a.position.x, a.position.y, a.size.width as i32, a.size.height as i32);
+        if p.x + ow / 2 > ax + aw / 2 {
+            x = p.x + ow - w;
+        }
+        if p.y + oh / 2 > ay + ah / 2 {
+            y = p.y + oh - h;
+        }
+        x = x.clamp(ax, (ax + aw - w).max(ax));
+        y = y.clamp(ay, (ay + ah - h).max(ay));
+    }
+    win.set_size(PhysicalSize::new(w as u32, h as u32))?;
+    win.set_position(PhysicalPosition::new(x, y))
+}
+
+#[tauri::command]
+pub async fn compact_rotate(app: AppHandle) {
+    if !app.state::<Widget>().active() {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = rotate(&win);
+    }
 }
 
 /// Switches between the widget and the full window. Returns whether the widget is shown.

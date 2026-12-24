@@ -970,7 +970,8 @@ fn main() {
             update::update_check,
             update::update_apply,
             widget::compact_set,
-            widget::compact_state
+            widget::compact_state,
+            widget::compact_rotate
         ])
         .on_window_event(|window, event| {
             // Closing the window drops the scan result and stops a running scan or clean.

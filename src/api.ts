@@ -360,6 +360,7 @@ export const api = {
   updateApply: () => invoke<boolean>("update_apply"),
   compactSet: (on: boolean) => invoke<boolean>("compact_set", { on }),
   compactState: () => invoke<boolean>("compact_state"),
+  compactRotate: () => invoke<void>("compact_rotate"),
   diskDrives: () => invoke<Drive[]>("disk_drives"),
   diskScan: (path: string) => invoke<void>("disk_scan", { path }),
   diskPick: (start: string) => invoke<string | null>("disk_pick", { start }),

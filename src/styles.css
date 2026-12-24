@@ -2407,10 +2407,24 @@ html.compact body {
     grid-template-rows: 1fr;
   }
 }
-@container widget (max-aspect-ratio: 3/5) {
+@container widget (max-aspect-ratio: 3/4) {
   .wgrid {
     grid-template-columns: 1fr;
     grid-template-rows: repeat(4, minmax(0, 1fr));
+  }
+}
+/* A narrow column: the header keeps only its buttons. */
+@container widget (max-width: 130px) {
+  .whead {
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .whead .pill,
+  .whead .wbrand {
+    display: none;
+  }
+  .widget {
+    padding: 4px;
   }
 }
 /* Too short for a header: the expand button floats in the corner on hover. */
